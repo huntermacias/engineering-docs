@@ -16,6 +16,7 @@ const topologyProps = z
     system: z.string().optional(),
     focus: z.string().optional(),
     depth: z.number().int().min(1).max(4).optional(),
+    include: z.array(z.string()).min(1).max(200).optional(),
     groupByType: z.boolean().optional(),
     title: z.string().optional(),
     caption: z.string().optional(),
@@ -46,6 +47,9 @@ export function architectureComponents(ctx: RenderContext): MDXComponents {
     let spec: TopologySpec;
     if (props.from === "catalog") {
       if (props.system && !ctx.source.catalog.entities.has(props.system)) throw new ContentError(ctx.doc.file, `<ServiceTopology system="${props.system}">: no such catalog entity`);
+      for (const id of props.include ?? []) {
+        if (!ctx.source.catalog.entities.has(id)) throw new ContentError(ctx.doc.file, `<ServiceTopology include>: "${id}" is not a catalog entity`);
+      }
       if (props.focus && !ctx.source.catalog.entities.has(props.focus)) throw new ContentError(ctx.doc.file, `<ServiceTopology focus="${props.focus}">: no such catalog entity`);
       spec = topologyFromCatalog(ctx.source.catalog, ctx.source.project.config, props);
       if (!spec.nodes.length) throw new ContentError(ctx.doc.file, "<ServiceTopology> selected no catalog entities");

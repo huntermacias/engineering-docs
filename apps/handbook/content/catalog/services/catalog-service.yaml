@@ -9,7 +9,7 @@ fields: { language: Go, runtime: Kubernetes, tier: critical, repository: halden/
 relations:
   - { type: partOf, target: halden-commerce }
   - { type: readsFrom, target: catalog-cache, label: GET, note: "Read-through cache, 25 ms timeout." }
-  - { type: readsFrom, target: catalog-db, label: SQL, note: "Cache refill path. Pool of 32 connections per instance." }
+  - { type: readsFrom, target: catalog-db, label: SQL, note: "Cache refill path. Shared pool of 48 connections." }
   - { type: calls, target: pricing-service, label: gRPC, note: "Price enrichment for product detail responses." }
   - { type: consumes, target: inventory-updates }
   - { type: exposes, target: catalog-api }

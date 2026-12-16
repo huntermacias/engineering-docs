@@ -9,6 +9,15 @@ import { ChartFrame, LegendItem } from "./chart-frame";
 
 const seriesVars = ["var(--viz-1)", "var(--viz-2)", "var(--viz-3)", "var(--viz-4)", "var(--viz-5)"];
 
+function logFloor(data: PreparedChart): number {
+  let min = Infinity;
+  for (const s of data.series) for (const v of s.values) if (typeof v === "number" && v > 0 && v < min) min = v;
+  if (!Number.isFinite(min)) return 1;
+  let exp = Math.floor(Math.log10(min));
+  if (10 ** exp >= min) exp -= 1;
+  return 10 ** exp;
+}
+
 export function ChartView({ spec, data, meta, dataPath }: { spec: ChartSpec; data: PreparedChart; meta: DatasetMeta; dataPath: string }) {
   const unit = spec.unit ?? meta.units[typeof spec.y === "string" ? spec.y : spec.y[0]!];
   const many = data.series.length > 1;
@@ -19,6 +28,8 @@ export function ChartView({ spec, data, meta, dataPath }: { spec: ChartSpec; dat
       const categoryAxis = { type: "category" as const, data: data.categories.map(String), name: spec.xLabel, nameLocation: "middle" as const, nameGap: 28, ...ax, splitLine: { show: false } };
       const valueAxis = {
         type: spec.logScale ? ("log" as const) : ("value" as const),
+        // A log axis must start below the smallest value, or a value of 1 draws as an empty bar.
+        ...(spec.logScale ? { min: logFloor(data), startValue: logFloor(data), logBase: 10 } : {}),
         name: spec.yLabel ?? (unit ? unit : undefined),
         nameLocation: "end" as const,
         nameGap: 10,

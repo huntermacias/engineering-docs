@@ -1,0 +1,75 @@
+---
+title: Local development
+description: Run the Halden services on a laptop with seeded, synthetic data.
+kind: guide
+owner: Developer Experience
+lastVerified: 2026-06-20
+verifyEvery: 120
+related: [start/system-overview]
+---
+
+The local environment runs every service in containers with a seeded catalog of 2,000 fictional products. External providers are replaced by local fakes.
+
+## Prerequisites
+
+- A container runtime with at least 8 GB of memory available.
+- `make` and Go 1.24 or later, if you will change Go services.
+
+## Start the stack
+
+<Steps>
+  <Step title="Clone and configure">
+    ```bash
+    git clone halden/platform && cd platform
+    cp .env.example .env.local
+    ```
+  </Step>
+  <Step title="Start the services">
+    ```bash
+    make up        # builds images and starts 14 containers
+    make seed      # loads 2,000 synthetic products
+    ```
+    The first build takes several minutes. Later starts reuse cached layers.
+  </Step>
+  <Step title="Check that it works">
+    ```bash
+    curl -s localhost:8080/v1/products/p-10001 | jq .name
+    ```
+    You should see a product name. The storefront runs at `localhost:3000`.
+  </Step>
+</Steps>
+
+## Repository layout
+
+<FileTree>{`
+platform/
+  services/
+    catalog-service/   # Go
+    checkout-service/  # Go
+    pricing-service/   # Kotlin
+  deploy/
+    local/             # compose files and fakes
+  seed/
+    products.csv       # synthetic catalog
+`}</FileTree>
+
+## Working on one service
+
+<Tabs group="lang">
+  <Tab label="Go">
+    ```bash
+    make stop svc=catalog-service
+    cd services/catalog-service && go run ./cmd/server --config ../../deploy/local/catalog.yaml
+    ```
+  </Tab>
+  <Tab label="Kotlin">
+    ```bash
+    make stop svc=pricing-service
+    cd services/pricing-service && ./gradlew run --args="--config=../../deploy/local/pricing.yaml"
+    ```
+  </Tab>
+</Tabs>
+
+<Callout type="tip">
+The local catalog cache uses a 30-second TTL so that expiry behaviour is easy to observe. Production uses 300 seconds.
+</Callout>

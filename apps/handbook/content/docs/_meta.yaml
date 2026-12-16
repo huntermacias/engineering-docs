@@ -1,4 +1,9 @@
 pages:
   - index
-  - "---Start here---"
   - start
+  - architecture
+  - apis
+  - performance
+  - operations
+  - decisions
+  - changelog

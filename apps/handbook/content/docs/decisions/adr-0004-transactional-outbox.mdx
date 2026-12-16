@@ -1,0 +1,28 @@
+---
+title: "ADR-0004: Publish order events through a transactional outbox"
+navTitle: "0004 · Transactional outbox"
+description: Write events to an outbox table in the order transaction, and relay them to the broker, instead of publishing directly.
+kind: decision
+owner: Checkout
+lastVerified: 2026-05-02
+entities: [checkout-service, order-events, orders-db]
+related: [architecture/request-lifecycle]
+decision:
+  status: accepted
+  date: 2025-11-12
+  deciders: [Checkout, Fulfilment]
+---
+
+## Context
+
+Checkout originally committed the order and then published `order.placed` to the broker. When the broker was unavailable, orders existed without events, and fulfilment never shipped them. Publishing before committing had the opposite problem: events for orders that were rolled back.
+
+## Decision
+
+Checkout writes the event to an `outbox` table in the same transaction as the order. A relay process reads unpublished rows in order and publishes them to `order-events`, marking each as published after the broker acknowledges it.
+
+## Consequences
+
+- An order and its event are committed atomically; neither exists without the other.
+- Delivery is at least once. Consumers deduplicate by event id.
+- Events arrive about a second after commit instead of immediately.

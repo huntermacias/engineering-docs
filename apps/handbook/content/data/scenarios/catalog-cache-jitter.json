@@ -1,0 +1,34 @@
+{
+  "model": "cache-expiration",
+  "version": 1,
+  "seed": 42,
+  "durationS": 90,
+  "initialState": "warm-synchronized",
+  "traffic": {
+    "ratePerS": 2000,
+    "keys": 2000,
+    "distribution": "zipf",
+    "zipfExponent": 1.1
+  },
+  "cache": {
+    "capacity": 20000,
+    "ttlS": 30,
+    "ttlJitterPct": 10,
+    "coalescing": false,
+    "staleWhileRevalidateS": 0,
+    "refreshAheadPct": 0,
+    "hitLatencyMs": 1
+  },
+  "origin": {
+    "latencyMedianMs": 120,
+    "latencyP99Ms": 400,
+    "concurrency": 48,
+    "queueLimit": 96,
+    "failureRate": 0
+  },
+  "client": {
+    "timeoutMs": 400
+  },
+  "title": "2 \u00b7 Add 10% TTL jitter",
+  "description": "Each write gets a TTL between 27 and 33 s, so expirations spread out. Popular keys still trigger duplicate fetches when they expire."
+}

@@ -1,0 +1,21 @@
+---
+title: Caching
+description: Every cache in the platform, what it holds, and how entries expire.
+kind: reference
+owner: Catalog Platform
+lastVerified: 2026-11-25
+entities: [catalog-cache, session-store]
+related: [architecture/caching/cache-expiration]
+---
+
+Halden runs two shared caches. They look similar but have opposite durability requirements, which is why they are separate clusters.
+
+| Cache | Holds | Expiry | If it is lost |
+| --- | --- | --- | --- |
+| [Catalog Cache](entity:catalog-cache) | Product documents | 300 s ± 10% | Rebuilt from the catalog database; see [expiration](./cache-expiration.mdx) |
+| [Session Store](entity:session-store) | Sessions and carts | 7 days, sliding | Carts are lost; it is treated as a primary store |
+| Pricing (in-process) | Price rules | 60 s | Rebuilt per instance on the next request |
+
+<Callout type="warning" title="Never flush the catalog cache in one step">
+A full flush expires every popular entry at once. Use the staged flush in the [stampede runbook](../../operations/runbooks/catalog-cache-stampede.mdx#staged-flush).
+</Callout>

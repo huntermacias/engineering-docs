@@ -33,18 +33,20 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
             <div className="mt-5 max-w-[38rem] text-[1.0625rem] leading-relaxed text-muted [&_a]:text-fg [&_a]:underline [&_a]:decoration-[var(--border-strong)] [&_a]:underline-offset-4">{children}</div>
             <HomeSearch className="mt-8 max-w-[34rem]" />
           </div>
-          <dl className="grid grid-cols-3 content-end gap-px self-end overflow-hidden rounded-lg border border-line bg-[var(--border)] lg:grid-cols-1">
+          <ul className="grid grid-cols-3 content-end gap-px self-end overflow-hidden rounded-lg border border-line bg-[var(--border)] lg:grid-cols-1">
             {[
               { label: "Documents", value: docs, href: "/docs/" },
               { label: "Catalog entities", value: entities, href: "/catalog/" },
               { label: "Decision records", value: decisions, href: "/docs/" },
             ].map((s) => (
-              <Link key={s.label} href={s.href} className="group flex flex-col gap-0.5 bg-bg px-4 py-3 transition-colors hover:bg-inset lg:flex-row lg:items-baseline lg:justify-between">
-                <dt className="order-2 text-xs text-subtle lg:order-1 lg:text-[0.8125rem]">{s.label}</dt>
-                <dd className="order-1 font-mono text-xl tabular-nums text-fg lg:order-2 lg:text-base">{s.value}</dd>
+              <li key={s.label} className="contents">
+              <Link href={s.href} className="group flex flex-col gap-0.5 bg-bg px-4 py-3 transition-colors hover:bg-inset lg:flex-row lg:items-baseline lg:justify-between">
+                <span className="order-2 text-xs text-subtle lg:order-1 lg:text-[0.8125rem]">{s.label}</span>
+                <span className="order-1 font-mono text-xl tabular-nums text-fg lg:order-2 lg:text-base">{s.value}</span>
               </Link>
+              </li>
             ))}
-          </dl>
+          </ul>
         </div>
       </section>
     );

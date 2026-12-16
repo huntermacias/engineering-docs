@@ -1,16 +1,36 @@
 ---
 title: System overview
-description: The components of the Halden platform and how a request flows through them.
+description: The components of the Halden platform, who owns them, and how they depend on each other.
 kind: concept
 owner: Platform Architecture
 lastVerified: 2026-12-01
-entities: [halden-commerce, edge-gateway, catalog-service]
+layout: wide
+entities: [halden-commerce, web-storefront, edge-gateway, catalog-service, checkout-service]
+related: [architecture/request-lifecycle, start/local-development]
 ---
+
+Halden sells physical goods through a web storefront. Behind it, a gateway routes requests to eight services that own catalog, pricing, carts, checkout, inventory, payments and fulfilment. Synchronous calls serve the shopper; everything that can happen later happens through two topics.
 
 ## Components
 
-<ServiceTopology from="catalog" system="halden-commerce" title="Halden platform" />
+The diagram is generated from the [catalog](/catalog/). Solid lines are synchronous calls, dashed lines are asynchronous messages, and dotted lines are data access. Select a component to highlight everything it depends on and everything that depends on it.
 
-## Terms
+<ServiceTopology from="catalog" system="halden-commerce" groupByType title="Halden platform" height={520} />
 
-The <Term>TTL</Term> controls freshness.
+## Ownership
+
+| Area | Team | Services |
+| --- | --- | --- |
+| Edge | Edge & Traffic | [Edge Gateway](entity:edge-gateway), [Session Store](entity:session-store) |
+| Catalog | Catalog Platform | [Catalog Service](entity:catalog-service), [Catalog Cache](entity:catalog-cache) |
+| Checkout | Checkout | [Checkout Service](entity:checkout-service), [Cart Service](entity:cart-service) |
+| Fulfilment | Fulfilment | [Inventory Service](entity:inventory-service), [Order Worker](entity:order-worker) |
+| Payments | Payments | [Payments Adapter](entity:payments-adapter) |
+
+## Design principles
+
+**Reads are cached, writes are not.** Product and price reads are served from caches sized for about 97% hit rate; carts and orders always go to their primary store. See [Catalog cache expiration](../architecture/caching/cache-expiration.mdx).
+
+**Checkout is synchronous until payment is authorised.** Everything after authorisation, including shipping quotes and confirmation email, is driven by `order-events` so that a slow carrier cannot fail a checkout.
+
+**External providers sit behind adapters.** The [Payments Adapter](entity:payments-adapter) owns retries, idempotency and circuit breaking for Paylane, so no other service talks to a provider directly.

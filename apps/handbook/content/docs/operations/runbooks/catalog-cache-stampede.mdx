@@ -1,0 +1,55 @@
+---
+title: "Runbook: catalog cache stampede"
+navTitle: Catalog cache stampede
+description: Diagnose and stop a surge of catalog database load caused by mass cache expiry.
+kind: runbook
+owner: Catalog Platform
+lastVerified: 2026-11-26
+verifyEvery: 90
+entities: [catalog-cache, catalog-service, catalog-db]
+related: [architecture/caching/cache-expiration, operations/observability]
+---
+
+Use this runbook when product reads slow down or fail shortly after a cache flush, a catalog cache failover, or a deploy that changed the cache key version.
+
+## Symptoms
+
+- `catalog_unavailable` errors at the gateway rise above 0.5% of product reads.
+- `cache_refills_in_flight{cache="catalog"}` exceeds 40.
+- Catalog database connection pool wait time exceeds 50 ms.
+
+## Diagnose
+
+<Steps>
+  <Step title="Confirm the hit ratio dropped">
+    If `cache_requests_total` shows the hit ratio below 85%, the cache is not absorbing reads. If the hit ratio is normal, this is not a stampede; check [dependency failures](../dependency-failures.mdx).
+  </Step>
+  <Step title="Check whether refills are coalesced">
+    ```bash
+    kubectl -n catalog exec deploy/catalog-service -- curl -s localhost:9090/debug/refills | jq '.inFlight | length'
+    ```
+    A count close to the number of distinct hot keys is expected. Many entries for the same key mean coalescing is disabled.
+  </Step>
+  <Step title="Find the trigger">
+    Look for a flush, failover or key-version change in the last 10 minutes in the deploy log.
+  </Step>
+</Steps>
+
+## Mitigate
+
+1. If coalescing is off, enable it: `catalogctl config set coalesce=per-key`. It takes effect without a restart.
+2. Shed non-essential traffic: enable the gateway's `catalog-listing-degraded` flag, which serves listing pages without availability.
+3. Do not restart catalog service instances. A restart empties their refill maps and increases duplicate queries.
+
+## Staged flush [#staged-flush]
+
+When a flush is unavoidable, flush in ten slices one minute apart so that refills are spread over ten minutes:
+
+```bash
+for slice in $(seq 0 9); do
+  catalogctl cache flush --key-slice "$slice/10"
+  sleep 60
+done
+```
+
+The [cache expiration](../../architecture/caching/cache-expiration.mdx#experiment) simulator shows why: compare the first preset, where every key is written together, with a staggered initial cache.

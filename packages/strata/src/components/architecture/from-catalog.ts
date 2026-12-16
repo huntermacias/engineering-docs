@@ -8,6 +8,8 @@ export interface CatalogTopologyOptions {
   /** Include entities within `depth` hops of this entity. */
   focus?: string;
   depth?: number;
+  /** Include exactly these entities (relations between them are drawn). */
+  include?: string[];
   /** Group nodes by entity type. */
   groupByType?: boolean;
   title?: string;
@@ -25,7 +27,10 @@ export function topologyFromCatalog(catalog: Catalog, config: SiteConfig, opts: 
   const candidates = [...catalog.entities.values()].filter((e) => e.typeConfig.inTopology);
 
   let selected: Entity[];
-  if (opts.system) {
+  if (opts.include) {
+    const wanted = new Set(opts.include);
+    selected = [...catalog.entities.values()].filter((e) => wanted.has(e.id));
+  } else if (opts.system) {
     selected = candidates.filter((e) => e.outgoing.some((r) => r.type === membership && r.target === opts.system));
   } else if (opts.focus) {
     const depth = opts.depth ?? 1;

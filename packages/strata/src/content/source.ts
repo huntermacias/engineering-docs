@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { StrataProject } from "../config";
 import { type Catalog, loadCatalog } from "./catalog";
-import { ContentError } from "./errors";
+import { ContentError, errorLine } from "./errors";
 import { type Frontmatter, parseFrontmatter } from "./frontmatter";
 import { readContentFile, toRel, walk } from "./fs";
 import { loadGlossary, type Term } from "./glossary";
@@ -52,8 +52,8 @@ function loadDoc(contentRoot: string, docsDir: string, abs: string): DocRecord {
   try {
     structure = extractStructure(body);
   } catch (error) {
-    const e = error as Error & { line?: number; place?: { line?: number } };
-    const line = e.line ?? e.place?.line;
+    const e = error as Error;
+    const line = errorLine(error);
     throw new ContentError(file, `MDX syntax error${line ? ` at line ${line + bodyLineOffset}` : ""}: ${e.message}`);
   }
   return {

@@ -32,6 +32,7 @@ export function buildSearchRecords(source: Source): SearchRecord[] {
       url: doc.url,
       location,
       badge: fm.kind,
+      ident: doc.slug.at(-1),
       keywords: [...fm.tags, ...fm.entities, fm.owner ?? ""].join(" "),
       text: [fm.description ?? "", intro?.text ?? ""].join(" ").slice(0, MAX_TEXT),
     });
@@ -58,6 +59,7 @@ export function buildSearchRecords(source: Source): SearchRecord[] {
       url: e.url,
       location: `Catalog › ${e.typeConfig.plural}`,
       badge: e.typeConfig.label,
+      ident: e.id,
       keywords: [e.id, ...e.tags, e.owner ?? "", fieldText].join(" "),
       text: e.summary,
     });

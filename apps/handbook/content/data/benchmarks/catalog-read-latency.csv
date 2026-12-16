@@ -1,0 +1,13 @@
+configuration,percentile,latency_ms
+Fixed TTL,p50,1.1
+Fixed TTL,p90,3.4
+Fixed TTL,p99,212
+Fixed TTL,p99.9,486
+Jitter + coalescing,p50,1.1
+Jitter + coalescing,p90,3.1
+Jitter + coalescing,p99,96
+Jitter + coalescing,p99.9,173
+Jitter + coalescing + SWR,p50,1.0
+Jitter + coalescing + SWR,p90,2.6
+Jitter + coalescing + SWR,p99,14
+Jitter + coalescing + SWR,p99.9,

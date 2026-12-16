@@ -11,7 +11,7 @@ const SEGMENT = /[/.\-_{}@#$%&\\]+/;
 export function tokenize(text: string): string[] {
   const out = new Set<string>();
   for (const raw of text.split(SPLIT)) {
-    const token = raw.replace(/^[.\-_/]+|[.\-_]+$/g, "");
+    const token = raw.replace(/^[.\-_]+|[.\-_]+$/g, "");
     if (!token) continue;
     const lower = token.toLowerCase();
     out.add(lower);
@@ -46,5 +46,7 @@ export interface SearchRecord {
   /** Short qualifier: document kind or entity type label. */
   badge?: string;
   keywords?: string;
+  /** Canonical identifier (entity id, document slug, term id). An exact query match ranks first. */
+  ident?: string;
   text: string;
 }

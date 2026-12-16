@@ -1,0 +1,157 @@
+---
+title: Catalog cache expiration
+description: How product entries expire and refill, why a synchronized expiry once took the catalog database down, and the two mechanisms that keep refills safe.
+kind: concept
+owner: Catalog Platform
+lastVerified: 2026-12-02
+layout: wide
+tags: [caching, distributed-systems, performance]
+entities: [catalog-cache, catalog-service, catalog-db, edge-gateway, pricing-service]
+related:
+  - decisions/adr-0007-jittered-ttl-and-coalescing
+  - operations/runbooks/catalog-cache-stampede
+  - performance/benchmarking
+---
+
+Product pages are the most read data in Halden. The [Catalog Cache](entity:catalog-cache) absorbs about 97% of those reads, so the [Catalog Database](entity:catalog-db) is sized for the remaining few percent, not for the full read rate. That sizing is only safe while refills stay spread out. This page explains how entries expire, what happens when many expire at once, and how the catalog service prevents that from turning into an outage.
+
+<Callout type="note" title="Everything here is synthetic">
+Halden is a fictional system. Its services, figures and incidents exist to demonstrate how Strata documents a real one.
+</Callout>
+
+## Architecture [#architecture]
+
+The read path involves seven components. The diagram is generated from the catalog, so it changes when the catalog does. Select a component to see its dependencies and open its catalog entry.
+
+<ServiceTopology
+  from="catalog"
+  include={["web-storefront", "edge-gateway", "session-store", "catalog-service", "catalog-cache", "catalog-db", "pricing-service"]}
+  id="read-path"
+  title="Product read path"
+  height={360}
+/>
+
+The [Catalog Service](entity:catalog-service) is the only writer of product entries. It uses the cache as a **read-through** cache: on a miss it assembles the document from the database, writes it back with a fresh <Term>TTL</Term>, and returns it. Nothing else invalidates entries except stock changes from `inventory-updates`, which only touch the availability field.
+
+## Request lifecycle [#lifecycle]
+
+Step through a single read. The miss path shows where the cost is: one database query that takes around a hundred milliseconds, against about a millisecond for a hit. Each step also highlights its hop in the diagram above.
+
+<RequestJourney source="journeys/product-read.yaml" linkTo="read-path" />
+
+## How an entry expires [#expiry]
+
+An entry is written with an absolute expiry time and is never refreshed on read. Once the TTL elapses the next read misses and refills it. Three settings control this behaviour:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `ttl` | 300 s | Product edits are visible within five minutes, which merchandising accepted as the freshness target. |
+| `ttlJitter` | ±10% | Spreads expirations of entries written together. See [the stampede below](#stampede). |
+| `coalesce` | per key | Concurrent misses for the same key share one database query. |
+| `staleWhileRevalidate` | off | Proposed, not yet enabled. See [what we are evaluating](#next). |
+
+### Choosing the TTL per write [#jitter]
+
+The jitter is applied once, when the entry is written. A uniform factor between 0.9 and 1.1 keeps the mean TTL at 300 seconds while spreading entries written in the same second across a one-minute window.
+
+```go title="internal/cache/ttl.go" {9-11}
+package cache
+
+import (
+	"math/rand/v2"
+	"time"
+)
+
+// TTL returns the expiry for a new entry: base ± jitter, chosen per write.
+func TTL(base time.Duration, jitter float64) time.Duration {
+	factor := 1 + jitter*(2*rand.Float64()-1) // uniform in [1-jitter, 1+jitter]
+	return time.Duration(float64(base) * factor)
+}
+```
+
+### Coalescing concurrent misses [#coalescing]
+
+<Term id="request-coalescing">Request coalescing</Term> keeps a map of refills in flight. The first miss for a key starts the query; every miss that arrives before it completes waits for the same result. The map entry is removed when the refill finishes, whether it succeeded or failed, so a failed refill is retried by the next request rather than cached.
+
+```go title="internal/catalog/reader.go" showLineNumbers
+func (r *Reader) Product(ctx context.Context, id string) (*Product, error) {
+	key := "product:v3:" + id
+	if p, ok := r.cache.Get(ctx, key); ok {
+		return p, nil
+	}
+	// Only one refill per key runs at a time; others wait for its result.
+	v, err, _ := r.refills.Do(key, func() (any, error) {
+		p, err := r.db.AssembleProduct(ctx, id)
+		if err != nil {
+			return nil, err // not cached: the next request retries
+		}
+		r.cache.SetAsync(key, p, cache.TTL(5*time.Minute, 0.10))
+		return p, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*Product), nil
+}
+```
+
+Coalescing is per instance. With 12 catalog service instances, a hot key can still cause up to 12 concurrent queries, one per instance. At current traffic that bound is acceptable; [ADR-0007](../../decisions/adr-0007-jittered-ttl-and-coalescing.mdx#alternatives) records why a distributed lock was rejected.
+
+## The stampede [#stampede]
+
+A <Term id="cache-stampede">cache stampede</Term> happens when many requests miss at the same moment and each starts its own refill. Two conditions combine:
+
+1. **Synchronized expiry.** After a cache flush or a cold start, every popular entry is written within seconds of the others. With a fixed TTL they also expire within seconds of each other.
+2. **Uncoordinated refills.** A popular key receives many requests during the hundred milliseconds its refill takes. Without coordination, each of those requests queries the database.
+
+Each condition is survivable on its own. Together they multiply database load at exactly the moment the cache is least effective, the connection pool queues, requests time out at the gateway, and timed-out requests keep their queries running. The [runbook](../../operations/runbooks/catalog-cache-stampede.mdx) describes how this looks in production telemetry.
+
+## Measured effect [#performance]
+
+The performance team load-tested product reads on staging with a cache flush at the start of each run. The tail is where the configurations differ: medians are identical because almost every request is a hit.
+
+<BenchmarkChart
+  data="benchmarks/catalog-read-latency.csv"
+  x="percentile"
+  y="latency_ms"
+  series="configuration"
+  logScale
+  title="Product read latency after a cache flush"
+  caption="p99.9 for the stale-while-revalidate run was not collected because the run was stopped early; it is shown as missing rather than estimated."
+  xLabel="Percentile"
+  height={280}
+/>
+
+The [benchmarking methodology](../../performance/benchmarking.mdx) explains the load model and why the results are reported as the median of three runs.
+
+## Experiment [#experiment]
+
+The simulator below models this read path: Poisson arrivals over Zipf-distributed product keys, a single LRU cache, and a database with a fixed pool of 48 connections and a bounded wait queue. To make the expiry wave visible within a 90-second run, the presets use a 30-second TTL instead of 300 seconds; the mechanism is the same. The model is deliberately simpler than production. Use it to see the mechanism, not to predict exact latencies.
+
+Start with the first preset and press play to watch the expiry wave at 30 seconds. Then step through the presets, or press **Compare** to freeze a baseline and change one parameter at a time against the identical request trace.
+
+<CacheSimulator
+  scenario="scenarios/catalog-cache-unprotected.json"
+  presets={[
+    "scenarios/catalog-cache-unprotected.json",
+    "scenarios/catalog-cache-jitter.json",
+    "scenarios/catalog-cache-coalescing.json",
+    "scenarios/catalog-cache-production.json",
+    "scenarios/catalog-cache-swr.json",
+  ]}
+  title="Catalog cache refill model"
+/>
+
+Things worth noticing:
+
+- **Jitter alone** removes the expiry wave and the database queue, but the most popular keys still start dozens of duplicate queries each time they expire. Look at the red marks in the key timeline.
+- **Coalescing alone** removes duplicate queries, but a synchronized wave of distinct keys still exceeds the pool and fills the queue.
+- **Both together** keep the database well under its limit. This is the current production configuration.
+
+## What we are evaluating next [#next]
+
+<Term>Stale-while-revalidate</Term> would let a request that finds an expired entry receive the old document immediately while one background refill runs. Readers would never wait on the database, which the simulator's fifth preset shows as a flat latency curve. The trade-off is freshness: a product edit could take up to TTL plus the stale window to appear. Merchandising has to accept that before it is enabled; the decision is tracked as a follow-up to ADR-0007.
+
+<Callout type="warning" title="Stale reads and stock">
+Stale documents would also carry stale availability. Before enabling it, the availability field must be read from the inventory events path instead of the cached document, or a product could appear in stock for up to 310 seconds after selling out.
+</Callout>

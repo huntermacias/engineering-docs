@@ -1,0 +1,33 @@
+---
+title: Observability
+description: The signals every Halden service emits and how to use them during an investigation.
+kind: concept
+owner: Site Reliability
+lastVerified: 2026-10-30
+related: [operations/runbooks/catalog-cache-stampede, operations/dependency-failures]
+---
+
+Every service emits the same three kinds of signal with the same names, so a dashboard or alert written for one service works for all of them.
+
+## Metrics
+
+Services export request rate, errors and duration for every inbound and outbound call:
+
+```text
+rpc_server_requests_total{service, method, code}
+rpc_server_duration_seconds{service, method}        # histogram
+rpc_client_duration_seconds{service, target, method} # histogram
+```
+
+Caches additionally export `cache_requests_total{cache, result="hit|miss|stale"}` and `cache_refills_in_flight{cache}`. A rising `cache_refills_in_flight` together with falling hit ratio is the earliest sign of a [stampede](./runbooks/catalog-cache-stampede.mdx).
+
+## Traces
+
+Every request carries a trace context from the gateway. Spans for cache reads include the attribute `cache.result`, so a trace of a slow request shows immediately whether it waited on a refill.
+
+## Service level objectives
+
+| Journey | SLI | Objective |
+| --- | --- | --- |
+| Product read | Successful responses under 300 ms | 99.5% over 28 days |
+| Checkout confirm | Successful responses under 2 s | 99.9% over 28 days |

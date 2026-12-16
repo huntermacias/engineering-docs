@@ -1,0 +1,43 @@
+version: 1
+title: Product detail read
+description: GET /v1/products/{productId} from the storefront to the data stores and back.
+timings: illustrative
+timingsNote: typical staging values, rounded
+participants:
+  - { id: web-storefront, label: Storefront, kind: client }
+  - { id: edge-gateway, label: Edge Gateway, kind: gateway }
+  - { id: session-store, label: Session Store, kind: cache }
+  - { id: catalog-service, label: Catalog Service, kind: service }
+  - { id: catalog-cache, label: Catalog Cache, kind: cache }
+  - { id: catalog-db, label: Catalog DB, kind: database }
+  - { id: pricing-service, label: Pricing, kind: service }
+scenarios:
+  - id: hit
+    label: Cache hit
+    summary: About 97% of product reads. The product document is served from the catalog cache; only price enrichment is computed per request.
+    steps:
+      - { from: web-storefront, to: edge-gateway, label: GET product, code: "GET /v1/products/p-48213", durationMs: 4, detail: "TLS is already established on a keep-alive connection. The request carries a session cookie." }
+      - { from: edge-gateway, to: session-store, label: Look up session, code: "GET sess:{sessionId}", durationMs: 0.8, detail: "Anonymous sessions are allowed for product reads; the session supplies region and currency." }
+      - { from: edge-gateway, to: catalog-service, label: GetProduct, code: "halden.catalog.v3.CatalogService/GetProduct", durationMs: 0.6, detail: "gRPC with a 300 ms deadline. The gateway does not retry product reads." }
+      - { from: catalog-service, to: catalog-cache, label: Read product document, code: "GET product:v3:p-48213", durationMs: 0.9, detail: "The entry is fresh: written 112 s ago with a TTL of 287 s (300 s with jitter)." }
+      - { from: catalog-cache, to: catalog-service, label: Cached document, kind: response, durationMs: 0.3 }
+      - { from: catalog-service, to: pricing-service, label: Price for region, code: "PriceQuote{sku, region: EU}", durationMs: 3.2, detail: "Pricing keeps rules in memory for 60 s, so this call is CPU-bound." }
+      - { from: pricing-service, to: catalog-service, label: Price, kind: response, durationMs: 0.2 }
+      - { from: catalog-service, to: edge-gateway, label: Product response, kind: response, durationMs: 0.5 }
+      - { from: edge-gateway, to: web-storefront, label: 200 OK, kind: response, durationMs: 2.5, detail: "Responses include Cache-Control: private, max-age=0 because prices vary by session." }
+  - id: miss
+    label: Cache miss
+    summary: The entry has expired. The catalog service assembles the document from the database and writes it back before responding.
+    steps:
+      - { from: web-storefront, to: edge-gateway, label: GET product, code: "GET /v1/products/p-48213", durationMs: 4 }
+      - { from: edge-gateway, to: session-store, label: Look up session, durationMs: 0.8 }
+      - { from: edge-gateway, to: catalog-service, label: GetProduct, durationMs: 0.6 }
+      - { from: catalog-service, to: catalog-cache, label: Read product document, code: "GET product:v3:p-48213", durationMs: 0.9, detail: "Miss: the entry expired 40 ms ago." }
+      - { from: catalog-service, to: catalog-service, label: Join or start refill, kind: internal, durationMs: 0.1, detail: "With coalescing, a request that finds a refill already in flight for this key waits for it instead of querying the database. This is the step that prevents a stampede." }
+      - { from: catalog-service, to: catalog-db, label: Assemble product, code: "SELECT … FROM product p JOIN variant v … WHERE p.id = $1", durationMs: 96, detail: "Joins product, variants, media and availability. Median 120 ms under normal load; the cost that makes misses expensive." }
+      - { from: catalog-db, to: catalog-service, label: Rows, kind: response, durationMs: 1.5 }
+      - { from: catalog-service, to: catalog-cache, label: Write back with jittered TTL, code: "SET product:v3:p-48213 EX 284", kind: async, durationMs: 0.4, detail: "TTL is 300 s ± 10%, chosen per write. The write is not awaited." }
+      - { from: catalog-service, to: pricing-service, label: Price for region, durationMs: 3.2 }
+      - { from: pricing-service, to: catalog-service, label: Price, kind: response, durationMs: 0.2 }
+      - { from: catalog-service, to: edge-gateway, label: Product response, kind: response, durationMs: 0.5 }
+      - { from: edge-gateway, to: web-storefront, label: 200 OK, kind: response, durationMs: 2.5 }

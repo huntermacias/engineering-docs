@@ -1,9 +1,46 @@
 - id: ttl
   term: TTL
   aliases: [time to live]
-  definition: How long a cached entry is considered fresh after it is written. After the TTL elapses the entry is expired and the next read must refill it, unless stale reads are allowed.
-  seeAlso: [stale-while-revalidate]
+  definition: How long a cached entry is considered fresh after it is written. Once it elapses the entry is expired and the next read must refill it, unless stale reads are allowed.
+  seeAlso: [stale-while-revalidate, ttl-jitter]
+- id: ttl-jitter
+  term: TTL jitter
+  aliases: [jitter]
+  definition: A random adjustment applied to each entry's TTL so that entries written at the same time do not all expire at the same time.
+  seeAlso: [cache-stampede]
 - id: stale-while-revalidate
   term: Stale-while-revalidate
   aliases: [SWR]
   definition: Serving an expired entry for a bounded window while a single background request refreshes it, so readers never wait for the refill.
+  seeAlso: [ttl, refresh-ahead]
+- id: refresh-ahead
+  term: Refresh-ahead
+  definition: Refreshing a cache entry in the background shortly before it expires, triggered by a read near the end of its TTL.
+  seeAlso: [stale-while-revalidate]
+- id: cache-stampede
+  term: Cache stampede
+  aliases: [thundering herd, dogpile]
+  definition: A surge of load on a data source when many requests miss the cache at once and each starts its own refill, typically after mass expiry or a flush.
+  seeAlso: [request-coalescing, ttl-jitter]
+- id: request-coalescing
+  term: Request coalescing
+  aliases: [single flight, request collapsing]
+  definition: Letting concurrent requests for the same missing value share one fetch instead of each fetching it.
+  seeAlso: [cache-stampede]
+- id: origin
+  term: Origin
+  definition: The authoritative source a cache refills from, such as a database or another service.
+- id: littles-law
+  term: Little's Law
+  definition: In a stable system, the average number of items in it equals the arrival rate times the average time each item spends in it (L = λW). Used to check queue and concurrency measurements for consistency.
+- id: p99
+  term: p99
+  aliases: [99th percentile]
+  definition: The latency below which 99% of requests complete. Tail percentiles describe the experience of the slowest requests, which averages hide.
+- id: outbox
+  term: Transactional outbox
+  aliases: [outbox]
+  definition: Writing an event to a table in the same transaction as the change it describes, and relaying it to a message broker afterwards, so the change and the event cannot diverge.
+- id: idempotency-key
+  term: Idempotency key
+  definition: A client-supplied identifier that makes repeating a request safe; the server returns the original result instead of performing the operation again.

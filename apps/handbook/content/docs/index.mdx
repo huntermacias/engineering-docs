@@ -1,19 +1,32 @@
 ---
 title: Halden engineering handbook
-description: How the Halden commerce platform is built, operated and changed. Halden is fictional; this handbook demonstrates Strata.
+navTitle: Overview
+description: How the Halden commerce platform is built, operated and changed.
 kind: overview
 owner: Platform Architecture
 lastVerified: 2026-11-30
+related: [start/system-overview]
 ---
 
-This handbook is the system of record for how Halden works.
+This handbook is the system of record for how Halden works: its architecture, its interfaces, how it is operated, and the evidence behind its design decisions. Halden is a fictional commerce platform, and every figure here is synthetic; the handbook exists to demonstrate Strata.
+
+## Where to start
+
+<LinkGrid>
+  <LinkItem href="/docs/start/system-overview" title="System overview" icon="layers">The components, who owns them and how they depend on each other.</LinkItem>
+  <LinkItem href="/docs/start/local-development" title="Local development" icon="code">Run the platform on a laptop with seeded data.</LinkItem>
+  <LinkItem href="/docs/architecture/caching/cache-expiration" title="Catalog cache expiration" icon="zap">How product reads stay fast, with an interactive simulation.</LinkItem>
+  <LinkItem href="/docs/operations/runbooks/catalog-cache-stampede" title="Runbook: cache stampede" icon="siren">What to do when catalog latency spikes after a cache flush.</LinkItem>
+</LinkGrid>
 
 ## How this handbook is organised
 
-Test page with a [link to overview](./start/system-overview.mdx) and an [entity link](entity:catalog-service).
+Documents explain behaviour and decisions. The [catalog](/catalog/) holds structured facts about each component: owner, runtime, dependencies. Documents reference catalog entries instead of repeating those facts, so a change of owner or dependency is made once and appears everywhere.
 
-```ts title="src/cache/key.ts" {2}
-export function productKey(id: string) {
-  return `product:v3:${id}`;
-}
-```
+Every document shows its owner and when it was last verified. A document that has not been verified within its review interval is flagged, and the homepage lists the most overdue ones.
+
+## Conventions
+
+- Diagrams marked as generated from the catalog update automatically.
+- Charts state whether their data is **observed**, **modeled** or **illustrative**.
+- Simulations document their assumptions and check their own invariants on every run.

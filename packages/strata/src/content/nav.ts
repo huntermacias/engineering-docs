@@ -139,6 +139,7 @@ export function buildNavTree(contentRoot: string, docsDir: string, docs: DocReco
     return ordered;
   };
 
+  if (!fs.existsSync(docsDir)) return [];
   return buildDir(docsDir);
 }
 

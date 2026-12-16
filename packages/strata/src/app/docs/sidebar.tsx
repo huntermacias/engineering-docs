@@ -123,7 +123,7 @@ function NavItem({ node, depth, pathname, forceOpen, onNavigate }: { node: NavNo
   if (node.type === "link") {
     return (
       <li>
-        <a href={node.url} target="_blank" rel="noreferrer" className={itemClass(false, depth)}>
+        <a href={node.url} target="_blank" rel="noreferrer" className={itemClass(false, depth)} style={{ paddingLeft: `${8 + depth * 12}px` }}>
           <span className="flex-1 truncate">{node.title}</span>
           <ExternalLink size={12} className="text-subtle" aria-hidden />
         </a>
@@ -177,7 +177,7 @@ function FolderItem({ node, depth, pathname, forceOpen, onNavigate }: { node: Fo
           {toggle}
         </ItemLink>
       ) : (
-        <button type="button" onClick={() => setOpen(!isOpen)} aria-expanded={isOpen} className={cn(itemClass(false, depth), "w-full text-left", containsActive && "text-fg")}>
+        <button type="button" onClick={() => setOpen(!isOpen)} aria-expanded={isOpen} className={cn(itemClass(false, depth), "w-full text-left", containsActive && "text-fg")} style={{ paddingLeft: `${8 + depth * 12}px` }}>
           <span className="flex-1 truncate">{node.title}</span>
           <ChevronRight size={13} className={cn("text-subtle transition-transform duration-150", isOpen && "rotate-90")} aria-hidden />
         </button>

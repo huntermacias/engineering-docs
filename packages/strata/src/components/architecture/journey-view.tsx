@@ -104,7 +104,7 @@ export function JourneyView({ spec, linkTo }: { spec: JourneySpec; linkTo?: stri
   const tool = "inline-flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-35 disabled:hover:bg-transparent";
 
   return (
-    <figure className="not-prose overflow-hidden rounded-lg border border-line bg-bg" aria-label={spec.title}>
+    <figure data-component="journey" className="not-prose overflow-hidden rounded-lg border border-line bg-bg" aria-label={spec.title}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1.5">
         <span className="mr-auto truncate px-1.5 text-xs font-medium text-fg">{spec.title}</span>
         {spec.scenarios.length > 1 && (
@@ -152,7 +152,7 @@ export function JourneyView({ spec, linkTo }: { spec: JourneySpec; linkTo?: stri
 
       {scenario.summary && <p className="border-b border-line px-3.5 py-2 text-[0.8125rem] text-muted">{scenario.summary}</p>}
 
-      <div ref={wrapRef} tabIndex={0} onKeyDown={onKey} className="relative outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset" aria-label="Sequence diagram. Use arrow keys to move between steps.">
+      <div ref={wrapRef} role="group" tabIndex={0} onKeyDown={onKey} className="relative outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset" aria-label="Sequence diagram. Use arrow keys to move between steps.">
         <svg width={width} height={height} role="img" aria-hidden className="block select-none">
           {lanes.map((p) => {
             const x = laneX(p.id);

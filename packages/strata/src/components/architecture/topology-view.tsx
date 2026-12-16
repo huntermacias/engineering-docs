@@ -96,7 +96,34 @@ type NodeData = {
 
 type GroupData = { label: string; collapsed: boolean; onToggle: () => void };
 
-type EdgeData = { kind: TopologyEdge["kind"]; label?: string; state: "normal" | "highlight" | "dimmed" | "active"; showLabel: boolean };
+type EdgeData = {
+  kind: TopologyEdge["kind"];
+  label?: string;
+  state: "normal" | "highlight" | "dimmed" | "active";
+  showLabel: boolean;
+  /** Layout routing points between source and target, for edges that skip ranks. */
+  waypoints?: { x: number; y: number }[];
+};
+
+/** Polyline through the waypoints with rounded corners. Returns the path and its label anchor. */
+function routedPath(points: { x: number; y: number }[], radius = 10): [string, number, number] {
+  let d = `M ${points[0]!.x} ${points[0]!.y}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i]!;
+    const prev = points[i - 1]!;
+    const next = points[i + 1]!;
+    const d1 = Math.hypot(p.x - prev.x, p.y - prev.y);
+    const d2 = Math.hypot(next.x - p.x, next.y - p.y);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    const a = { x: p.x - ((p.x - prev.x) / (d1 || 1)) * r, y: p.y - ((p.y - prev.y) / (d1 || 1)) * r };
+    const b = { x: p.x + ((next.x - p.x) / (d2 || 1)) * r, y: p.y + ((next.y - p.y) / (d2 || 1)) * r };
+    d += ` L ${a.x} ${a.y} Q ${p.x} ${p.y} ${b.x} ${b.y}`;
+  }
+  const last = points.at(-1)!;
+  d += ` L ${last.x} ${last.y}`;
+  const mid = points[Math.floor(points.length / 2)]!;
+  return [d, mid.x, mid.y];
+}
 
 /** Highlight request sent by linked components. */
 export interface TopologyHighlight {
@@ -159,7 +186,10 @@ const GroupNode = memo(function GroupNode({ data }: NodeProps<Node<GroupData>>) 
 
 const TopologyEdgeView = memo(function TopologyEdgeView(props: EdgeProps<Edge<EdgeData>>) {
   const { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd } = props;
-  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10, offset: 14 });
+  const wp = data?.waypoints;
+  const [path, labelX, labelY] = wp?.length
+    ? routedPath([{ x: sourceX, y: sourceY }, ...wp, { x: targetX, y: targetY }])
+    : getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10, offset: 14 });
   const state = data?.state ?? "normal";
   const stroke = state === "active" ? "var(--accent)" : state === "highlight" ? "var(--fg-muted)" : state === "dimmed" ? "var(--border)" : "var(--border-strong)";
   return (
@@ -273,7 +303,7 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
 
   const layout = useMemo(() => {
     if (original.layout === "manual" && !collapsed.size) {
-      return { nodes: new Map(spec.nodes.map((n) => [n.id, n.position ?? { x: 0, y: 0 }])), groups: layoutTopology(spec, direction).groups };
+      return { nodes: new Map(spec.nodes.map((n) => [n.id, n.position ?? { x: 0, y: 0 }])), groups: layoutTopology(spec, direction).groups, waypoints: new Map<number, { x: number; y: number }[]>() };
     }
     return layoutTopology(spec, direction);
   }, [spec, direction, original.layout, collapsed.size]);
@@ -347,13 +377,13 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
         source: e.source,
         target: e.target,
         type: "topology",
-        data: { kind: e.kind, label: e.label, state, showLabel: showLabels },
+        data: { kind: e.kind, label: e.label, state, showLabel: showLabels, waypoints: layout.waypoints.get(i) },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === "active" ? "var(--accent)" : state === "dimmed" ? "var(--border)" : "var(--fg-subtle)" },
         focusable: false,
         zIndex: state === "active" || state === "highlight" ? 1 : 0,
       };
     });
-  }, [spec, focus, reach, external]);
+  }, [spec, focus, reach, external, layout]);
 
   useEffect(() => {
     const t = setTimeout(() => flow.fitView({ padding: 0.12, duration: 200 }), 30);
@@ -384,6 +414,7 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
 
   return (
     <figure
+      data-component="topology"
       ref={containerRef}
       className={cn("not-prose flex flex-col overflow-hidden rounded-lg border border-line bg-bg", fullscreen && "rounded-none border-0")}
       aria-label={caption ?? original.title ?? "Service topology"}

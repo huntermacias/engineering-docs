@@ -29,7 +29,7 @@ function loadIndex(basePath: string) {
       const ms = new MiniSearch<SearchRecord>({
         idField: "id",
         fields: ["title", "heading", "keywords", "text"],
-        storeFields: ["type", "title", "heading", "url", "location", "badge", "text"],
+        storeFields: ["type", "title", "heading", "url", "location", "badge", "ident", "text"],
         tokenize,
         processTerm,
         searchOptions: {
@@ -161,8 +161,15 @@ function SearchPanel({ basePath, initial, onClose }: { basePath: string; initial
       filter === "all" ? true : filter === "docs" ? r.type === "doc" || r.type === "section" : r.type === filter;
     let hits = index.search(query, { filter: (r) => typeFilter(r as unknown as SearchRecord) });
     if (!hits.length) hits = index.search(query, { combineWith: "OR", filter: (r) => typeFilter(r as unknown as SearchRecord) });
-    // Prefer a page over its own sections when both match equally well.
-    return hits.slice(0, 40).map((h) => ({ ...(h as unknown as SearchRecord), score: h.score, terms: h.terms }));
+    // An exact identifier match (e.g. "catalog-cache") is almost always what the reader wants.
+    const q = query.trim().toLowerCase();
+    const ranked = hits.map((h) => {
+      const r = h as unknown as SearchRecord;
+      const exact = r.ident?.toLowerCase() === q || r.title.toLowerCase() === q;
+      return { ...r, score: exact ? h.score * 4 + 1000 : h.score, terms: h.terms };
+    });
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked.slice(0, 40);
   }, [index, query, filter]);
 
   useEffect(() => setActive(0), [query, filter]);

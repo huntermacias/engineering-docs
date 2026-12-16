@@ -1,0 +1,8 @@
+title: Product read latency by cache configuration
+provenance: observed
+synthetic: true
+description: Load test of GET /v1/products/{productId} against the staging environment, 2,000 requests per second for 15 minutes per configuration, with a cache flush at the start of each run.
+method: "k6-style open-model load test, 3 runs per configuration, median of runs reported"
+collected: 2026-11-18
+units:
+  latency_ms: ms

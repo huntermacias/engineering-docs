@@ -1,0 +1,2 @@
+title: Decisions
+pages: [adr-0007-jittered-ttl-and-coalescing, adr-0004-transactional-outbox]

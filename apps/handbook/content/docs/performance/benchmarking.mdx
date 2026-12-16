@@ -1,0 +1,35 @@
+---
+title: Benchmarking methodology
+description: How the performance team load-tests services and reports results so that numbers can be compared and trusted.
+kind: guide
+owner: Performance Engineering
+lastVerified: 2026-11-18
+related: [architecture/caching/cache-expiration]
+---
+
+A benchmark result is only useful if someone else can understand how it was produced and reproduce it. Every published result in this handbook follows the rules below and links to its dataset, which records its provenance.
+
+## Load model
+
+We use an **open model**: requests arrive at a fixed rate regardless of how fast the system responds. A closed model, where a fixed number of virtual users wait for each response, hides overload, because a slow system automatically receives fewer requests. That effect is called coordinated omission, and it makes tail latency look far better than users experience.
+
+## Procedure
+
+<Steps>
+  <Step title="Pin the environment">
+    Staging runs the production instance counts and the same cache and database sizes. Record the build ids of every service under test.
+  </Step>
+  <Step title="Warm up, then measure">
+    Run 3 minutes at the target rate before measuring, unless the test is about cold behaviour, such as a cache flush.
+  </Step>
+  <Step title="Repeat">
+    Run each configuration three times and report the median of the runs for each percentile. Report the spread if runs differ by more than 10%.
+  </Step>
+</Steps>
+
+## Reporting rules
+
+- Report percentiles, never averages alone. The interesting behaviour is in the tail.
+- Plot latency on a logarithmic axis when percentiles span orders of magnitude.
+- A missing measurement stays missing. Do not interpolate or estimate it.
+- Mark synthetic or modeled data as such. The simulator on the [cache expiration](../architecture/caching/cache-expiration.mdx#experiment) page produces modeled data, not measurements.

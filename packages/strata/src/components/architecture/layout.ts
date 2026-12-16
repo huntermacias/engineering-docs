@@ -8,6 +8,8 @@ const GROUP_PAD = { x: 20, top: 34, bottom: 18 };
 export interface LaidOut {
   nodes: Map<string, { x: number; y: number }>;
   groups: Map<string, { x: number; y: number; width: number; height: number }>;
+  /** Interior routing points for edges that span more than one rank, keyed by edge index. */
+  waypoints: Map<number, { x: number; y: number }[]>;
 }
 
 /** Layered layout using dagre. Deterministic for a given spec. */
@@ -43,5 +45,13 @@ export function layoutTopology(spec: TopologySpec, direction: "LR" | "TB" = spec
     const maxY = Math.max(...members.map((m) => m.y + NODE_H)) + GROUP_PAD.bottom;
     groups.set(grp.id, { x: minX, y: minY, width: maxX - minX, height: maxY - minY });
   }
-  return { nodes, groups };
+  const waypoints = new Map<number, { x: number; y: number }[]>();
+  spec.edges.forEach((e, i) => {
+    if (!visible(e.source) || !visible(e.target)) return;
+    const data = g.edge({ v: e.source, w: e.target, name: String(i) }) as { points?: { x: number; y: number }[] } | undefined;
+    const pts = data?.points ?? [];
+    // dagre returns [start, ...interior, end]; only long edges have dummy-node interior points worth keeping.
+    if (pts.length > 3) waypoints.set(i, pts.slice(1, -1));
+  });
+  return { nodes, groups, waypoints };
 }

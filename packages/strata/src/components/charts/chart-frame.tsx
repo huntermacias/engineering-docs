@@ -26,7 +26,7 @@ export function ChartFrame({
 }) {
   const [view, setView] = useState<"chart" | "table">("chart");
   return (
-    <figure className="not-prose overflow-hidden rounded-lg border border-line bg-bg">
+    <figure data-component="chart" className="not-prose overflow-hidden rounded-lg border border-line bg-bg">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3.5 py-2">
         <span className="mr-auto text-xs font-medium text-fg">{title ?? meta.title}</span>
         <span

@@ -1,0 +1,32 @@
+---
+title: Order placement lifecycle
+navTitle: Order placement
+description: What happens between a shopper pressing "Place order" and the confirmation email.
+kind: concept
+owner: Checkout
+lastVerified: 2026-11-21
+entities: [checkout-service, payments-adapter, inventory-service, order-events, order-worker]
+related: [operations/dependency-failures, decisions/adr-0004-transactional-outbox]
+---
+
+Placing an order is the only flow in Halden that writes to three systems of record and an external provider. It is split at payment authorisation: everything before it is synchronous and must succeed for the shopper to see a confirmation; everything after it happens asynchronously.
+
+## Components involved
+
+<ServiceTopology from="catalog" focus="checkout-service" depth={1} title="Checkout service and its direct dependencies" height={340} />
+
+## Synchronous part
+
+1. The gateway forwards `POST /v1/checkout/sessions/{id}/confirm` to the [Checkout Service](entity:checkout-service) with a 2 second deadline. The gateway never retries this call.
+2. Checkout reserves stock through the [Inventory Service](entity:inventory-service). Reservations expire after 10 minutes if the order is not completed.
+3. Checkout asks the [Payments Adapter](entity:payments-adapter) to authorise the card. The checkout session id is the idempotency key, so a retried confirmation cannot charge twice.
+4. In one database transaction, checkout writes the order and an `order.placed` row to the outbox table.
+
+```sql title="Outbox row written with the order"
+INSERT INTO outbox (aggregate_id, type, payload)
+VALUES ($1, 'order.placed', $2);
+```
+
+## Asynchronous part
+
+A relay publishes outbox rows to [order-events](entity:order-events) within about a second. The [Order Worker](entity:order-worker) consumes them to request shipping quotes and send confirmations. If ParcelPoint is unavailable the worker retries with backoff; the order is already placed, so the shopper is unaffected. [ADR-0004](../decisions/adr-0004-transactional-outbox.mdx) explains why the outbox was chosen over publishing directly.

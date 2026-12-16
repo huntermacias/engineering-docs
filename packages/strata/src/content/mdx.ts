@@ -3,7 +3,7 @@ import type { MDXComponents } from "mdx/types";
 import type { ComponentType } from "react";
 import * as runtime from "react/jsx-runtime";
 import remarkGfm from "remark-gfm";
-import { ContentError } from "./errors";
+import { ContentError, errorLine } from "./errors";
 import { remarkCodeBlocks, remarkHeadingIds, remarkResolveLinks } from "./remark";
 import type { Source } from "./source";
 
@@ -35,8 +35,8 @@ export function compileMdx(source: Source, target: CompileTarget) {
         return mod.default as ComponentType<{ components?: MDXComponents }>;
       } catch (error) {
         if (error instanceof ContentError) throw error;
-        const e = error as Error & { line?: number; place?: { line?: number } };
-        const line = e.line ?? e.place?.line;
+        const e = error as Error;
+        const line = errorLine(error);
         throw new ContentError(target.file, `MDX compile error${line ? ` at line ${line + target.bodyLineOffset}` : ""}: ${e.message}`);
       }
     })();

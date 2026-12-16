@@ -3,6 +3,34 @@ title: Halden engineering handbook
 kind: overview
 ---
 
-<Hero title="How Halden works, in one place" eyebrow="Halden engineering handbook">
-Architecture, interfaces, operational knowledge and performance evidence for the Halden commerce platform.
+<Hero title="How Halden works, in one place" eyebrow="Halden engineering handbook · fictional system">
+Architecture, interfaces, operational knowledge and performance evidence for the Halden commerce platform. Every component, figure and incident here is synthetic.
 </Hero>
+
+<Section title="Start here" description="Four documents that give a new engineer a working model of the platform.">
+  <Paths>
+    <PathStep step="01" href="/docs/start/system-overview" title="System overview">Components, owners and dependencies, generated from the catalog.</PathStep>
+    <PathStep step="02" href="/docs/start/local-development" title="Local development">Run every service on a laptop with seeded data.</PathStep>
+    <PathStep step="03" href="/docs/architecture/caching/cache-expiration" title="Catalog cache expiration">Why product reads are fast and how refills stay safe.</PathStep>
+    <PathStep step="04" href="/docs/architecture/request-lifecycle" title="Order placement">What happens between "Place order" and confirmation.</PathStep>
+  </Paths>
+</Section>
+
+<Section title="Platform map" description="Generated from catalog relationships. Select a component to trace what it depends on.">
+  <ServiceTopology from="catalog" system="halden-commerce" title="Halden platform" height={460} />
+</Section>
+
+<Section>
+  <Columns>
+    <Column title="Recent decisions" description="Why the system is the way it is.">
+      <Decisions limit={4} />
+    </Column>
+    <Column title="Verification due" description="Documents closest to, or past, their review interval.">
+      <Verification limit={5} />
+    </Column>
+  </Columns>
+</Section>
+
+<Section title="All documentation">
+  <SectionIndex />
+</Section>

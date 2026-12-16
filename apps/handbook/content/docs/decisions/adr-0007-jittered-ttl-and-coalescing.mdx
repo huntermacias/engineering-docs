@@ -1,0 +1,41 @@
+---
+title: "ADR-0007: Jittered TTL and per-key coalescing for the catalog cache"
+navTitle: "0007 · Catalog cache refills"
+description: Spread expirations with TTL jitter and share refills per key, instead of locking or pre-warming.
+kind: decision
+owner: Catalog Platform
+lastVerified: 2026-10-08
+entities: [catalog-cache, catalog-service, catalog-db]
+related: [architecture/caching/cache-expiration]
+decision:
+  status: accepted
+  date: 2026-09-30
+  deciders: [Catalog Platform, Data Infrastructure, Site Reliability]
+---
+
+## Context
+
+On 2026-09-14 a cache failover emptied the catalog cache during peak traffic. Every popular product was refilled within the same few seconds and expired together five minutes later, twice more. Each wave saturated the catalog database connection pool and product reads failed for about 40 seconds per wave.
+
+The catalog database is sized for roughly 5% of product reads. Any mechanism that lets refills exceed that share, even briefly, causes an outage.
+
+## Decision
+
+1. Every write chooses its TTL as 300 s ± 10%, uniformly at random.
+2. The catalog service coalesces concurrent misses for the same key within an instance.
+3. Cache flushes are performed in slices using the [staged flush](../operations/runbooks/catalog-cache-stampede.mdx#staged-flush).
+
+## Alternatives considered [#alternatives]
+
+| Option | Why not |
+| --- | --- |
+| Distributed lock per key | Adds a cache round trip to every miss and a new failure mode when the lock holder dies. Per-instance coalescing bounds duplicates to 12 per key, which the database tolerates. |
+| Pre-warming after failover | Requires knowing the hot set in advance and does not help with expiry waves later. |
+| Longer TTL | Delays expiry waves but does not prevent them, and breaks the five-minute freshness target. |
+| Stale-while-revalidate | Best latency, but serves stale availability. Deferred until availability is read separately. |
+
+## Consequences
+
+- Duplicate refills for a key are bounded by the number of instances.
+- Freshness is now between 270 and 330 seconds instead of exactly 300.
+- The [simulation](../architecture/caching/cache-expiration.mdx#experiment) of each option is kept with the cache documentation, so the reasoning can be revisited when traffic changes.
