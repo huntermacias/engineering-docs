@@ -1,0 +1,23 @@
+- id: storefront-api
+  type: api
+  name: Storefront API
+  summary: Public REST API used by the web storefront and mobile apps. Served by the edge gateway.
+  owner: Edge & Traffic
+  lifecycle: production
+  fields: { protocol: "HTTPS + JSON", baseUrl: "/v1", version: "1.14" }
+  relations:
+    - { type: partOf, target: halden-commerce }
+- id: catalog-api
+  type: api
+  name: Catalog API
+  summary: Internal gRPC interface for product and listing reads.
+  owner: Catalog Platform
+  lifecycle: production
+  fields: { protocol: gRPC, baseUrl: "halden.catalog.v3.CatalogService", version: "3.2" }
+- id: checkout-api
+  type: api
+  name: Checkout API
+  summary: Internal gRPC interface for creating and confirming checkout sessions.
+  owner: Checkout
+  lifecycle: production
+  fields: { protocol: gRPC, baseUrl: "halden.checkout.v1.CheckoutService", version: "1.6" }

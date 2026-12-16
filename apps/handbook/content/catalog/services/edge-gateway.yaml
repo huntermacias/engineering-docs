@@ -1,0 +1,15 @@
+id: edge-gateway
+type: gateway
+name: Edge Gateway
+summary: Terminates TLS, authenticates sessions, applies per-client rate limits and routes Storefront API requests to internal services.
+owner: Edge & Traffic
+lifecycle: production
+tags: [edge, rate-limiting]
+fields: { tier: critical, runtime: "Envoy-based proxy" }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: exposes, target: storefront-api }
+  - { type: calls, target: catalog-service, label: gRPC, note: "Product and listing reads. 300 ms deadline." }
+  - { type: calls, target: cart-service, label: gRPC }
+  - { type: calls, target: checkout-service, label: gRPC, note: "2 s deadline; checkout is not retried at the edge." }
+  - { type: readsFrom, target: session-store, note: "Session lookup on every authenticated request." }

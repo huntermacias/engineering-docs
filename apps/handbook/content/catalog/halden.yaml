@@ -1,0 +1,7 @@
+id: halden-commerce
+type: system
+name: Halden Commerce Platform
+summary: The fictional storefront, catalog, cart and checkout platform documented in this handbook. All components, owners and figures are synthetic.
+owner: Platform Architecture
+lifecycle: production
+tags: [synthetic-example]

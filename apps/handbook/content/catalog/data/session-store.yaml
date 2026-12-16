@@ -1,0 +1,9 @@
+id: session-store
+type: cache
+name: Session Store
+summary: Holds sessions and carts. Unlike the catalog cache it is a primary store for carts, so entries are persisted and never evicted under memory pressure.
+owner: Edge & Traffic
+lifecycle: production
+fields: { engine: "Redis-compatible, replicated", ttl: "7 days sliding", keyPattern: "sess:{sessionId}", eviction: "noeviction" }
+relations:
+  - { type: partOf, target: halden-commerce }

@@ -1,0 +1,16 @@
+id: checkout-service
+type: service
+name: Checkout Service
+summary: Orchestrates order placement. Reserves inventory, authorises payment through the payments adapter, writes the order and publishes an order event.
+owner: Checkout
+lifecycle: production
+tags: [orchestrator, idempotent]
+fields: { language: Go, runtime: Kubernetes, tier: critical, repository: halden/checkout-service, oncall: checkout-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: calls, target: cart-service, label: gRPC }
+  - { type: calls, target: inventory-service, label: gRPC, note: "Reserve stock; 400 ms deadline." }
+  - { type: calls, target: payments-adapter, label: gRPC, note: "Authorise payment; 1.5 s deadline, idempotency key per checkout session." }
+  - { type: writesTo, target: orders-db, label: SQL }
+  - { type: publishesTo, target: order-events, note: "Transactional outbox, published within 1 s of commit." }
+  - { type: exposes, target: checkout-api }

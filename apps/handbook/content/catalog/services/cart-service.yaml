@@ -1,0 +1,12 @@
+id: cart-service
+type: service
+name: Cart Service
+summary: Stores shopping carts per session and validates item availability before checkout.
+owner: Checkout
+lifecycle: production
+fields: { language: Go, runtime: Kubernetes, tier: important, repository: halden/cart-service, oncall: checkout-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: readsFrom, target: session-store, label: GET }
+  - { type: writesTo, target: session-store, label: SET }
+  - { type: calls, target: inventory-service, label: gRPC }

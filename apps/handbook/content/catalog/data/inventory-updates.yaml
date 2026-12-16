@@ -1,0 +1,9 @@
+id: inventory-updates
+type: topic
+name: inventory-updates
+summary: Stock level changes. The catalog service consumes them to invalidate availability in cached product documents.
+owner: Fulfilment
+lifecycle: production
+fields: { broker: "Log-based message broker", partitions: 12, retention: 3 days }
+relations:
+  - { type: partOf, target: halden-commerce }

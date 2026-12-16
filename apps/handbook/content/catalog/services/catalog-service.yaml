@@ -1,0 +1,17 @@
+id: catalog-service
+type: service
+name: Catalog Service
+summary: Owns product data and serves product and listing reads. Reads through the catalog cache and falls back to the catalog database on a miss.
+owner: Catalog Platform
+lifecycle: production
+tags: [read-heavy, cached]
+fields: { language: Go, runtime: Kubernetes, tier: critical, repository: halden/catalog-service, oncall: catalog-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: readsFrom, target: catalog-cache, label: GET, note: "Read-through cache, 25 ms timeout." }
+  - { type: readsFrom, target: catalog-db, label: SQL, note: "Cache refill path. Pool of 32 connections per instance." }
+  - { type: calls, target: pricing-service, label: gRPC, note: "Price enrichment for product detail responses." }
+  - { type: consumes, target: inventory-updates }
+  - { type: exposes, target: catalog-api }
+links:
+  - { label: "Product read path", href: "/docs/architecture/caching/cache-expiration/" }

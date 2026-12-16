@@ -1,0 +1,23 @@
+{
+  "name": "strata-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @strata/handbook dev",
+    "build": "pnpm --filter @strata/handbook build",
+    "build:starter": "pnpm --filter @strata/starter build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:e2e": "pnpm --filter @strata/handbook test:e2e"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "vitest": "^5.1.2"
+  }
+}

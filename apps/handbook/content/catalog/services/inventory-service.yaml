@@ -1,0 +1,11 @@
+id: inventory-service
+type: service
+name: Inventory Service
+summary: Tracks stock levels per warehouse and holds short-lived reservations during checkout.
+owner: Fulfilment
+lifecycle: production
+fields: { language: Rust, runtime: Kubernetes, tier: critical, repository: halden/inventory-service, oncall: fulfilment-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: writesTo, target: inventory-db, label: SQL }
+  - { type: publishesTo, target: inventory-updates }

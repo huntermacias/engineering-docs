@@ -1,0 +1,10 @@
+id: pricing-service
+type: service
+name: Pricing Service
+summary: Computes list and promotional prices per region. Price rules change a few times per day and are cached in-process for 60 seconds.
+owner: Pricing
+lifecycle: production
+fields: { language: Kotlin, runtime: Kubernetes, tier: important, repository: halden/pricing-service, oncall: pricing-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: readsFrom, target: catalog-db, label: SQL, note: "Price rules table." }

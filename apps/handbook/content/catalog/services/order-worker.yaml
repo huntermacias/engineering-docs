@@ -1,0 +1,12 @@
+id: order-worker
+type: worker
+name: Order Worker
+summary: Consumes order events to request shipping quotes, send confirmations and update order status.
+owner: Fulfilment
+lifecycle: production
+fields: { language: Go, tier: important }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: consumes, target: order-events }
+  - { type: calls, target: parcelpoint, label: HTTPS }
+  - { type: writesTo, target: orders-db, label: SQL }

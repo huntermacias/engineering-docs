@@ -1,0 +1,7 @@
+id: paylane
+type: external
+name: Paylane (fictional)
+summary: Fictional third-party payment service provider used for card authorisation and capture.
+owner: Payments
+lifecycle: production
+fields: { sla: "99.95% monthly", support: "Provider status page and support desk" }

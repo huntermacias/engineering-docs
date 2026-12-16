@@ -1,0 +1,9 @@
+id: orders-db
+type: database
+name: Orders Database
+summary: System of record for orders, payments references and the transactional outbox.
+owner: Data Infrastructure
+lifecycle: production
+fields: { engine: "PostgreSQL 16, synchronous replica", tier: critical }
+relations:
+  - { type: partOf, target: halden-commerce }

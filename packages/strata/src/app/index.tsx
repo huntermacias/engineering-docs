@@ -1,0 +1,159 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { toPublicConfig, type StrataProject } from "../config";
+import { getSource, type Source } from "../content/source";
+import { buildSearchRecords } from "../search/build";
+import { SearchProvider } from "../search/dialog";
+import { CatalogIndexPage, CatalogTypePage, EntityPage } from "./catalog/pages";
+import { DocPage } from "./docs/doc-page";
+import { GlossaryPage } from "./glossary";
+import { HomePage } from "./home/home-page";
+import { DocsFrame } from "./layout-docs";
+import { Header } from "./shell/header";
+import { themeInitScript } from "./shell/theme-script";
+
+type Params = { path?: string[] };
+
+type Route =
+  | { kind: "home" }
+  | { kind: "doc"; slug: string[] }
+  | { kind: "catalog" }
+  | { kind: "catalog-type"; type: string }
+  | { kind: "entity"; type: string; id: string }
+  | { kind: "glossary" };
+
+function routeFor(path: string[]): Route | null {
+  const [head, ...rest] = path;
+  if (!head) return { kind: "home" };
+  if (head === "docs") return { kind: "doc", slug: rest };
+  if (head === "catalog") {
+    if (rest.length === 0) return { kind: "catalog" };
+    if (rest.length === 1) return { kind: "catalog-type", type: rest[0]! };
+    if (rest.length === 2) return { kind: "entity", type: rest[0]!, id: rest[1]! };
+  }
+  if (head === "glossary" && rest.length === 0) return { kind: "glossary" };
+  return null;
+}
+
+function allPaths(source: Source): string[][] {
+  const { features } = source.project.config;
+  const paths: string[][] = [[]];
+  for (const d of source.docs) paths.push(["docs", ...d.slug]);
+  if (!source.docs.some((d) => d.slug.length === 0) && source.docs.length) paths.push(["docs"]);
+  if (features.catalog) {
+    paths.push(["catalog"]);
+    for (const t of source.catalog.types) paths.push(["catalog", t.id]);
+    for (const e of source.catalog.entities.values()) paths.push(["catalog", e.type, e.id]);
+  }
+  if (features.glossary && source.glossary.length) paths.push(["glossary"]);
+  return paths;
+}
+
+/**
+ * Creates every route of a Strata site from a validated project. A consuming
+ * project wires these exports into a few one-line Next.js route files, so
+ * framework upgrades never require copying application code.
+ */
+export function createSite(project: StrataProject) {
+  const load = () => getSource(project);
+
+  function sections(source: Source) {
+    const s = [{ label: "Docs", href: "/docs/", match: "/docs" }];
+    if (project.config.features.catalog && source.catalog.entities.size) s.push({ label: "Catalog", href: "/catalog/", match: "/catalog" });
+    if (project.config.features.glossary && source.glossary.length) s.push({ label: "Glossary", href: "/glossary/", match: "/glossary" });
+    return s;
+  }
+
+  function RootLayout({ children }: { children: ReactNode }) {
+    const source = load();
+    const site = toPublicConfig(project.config);
+    const accent = project.config.theme.accent;
+    return (
+      <html lang="en" suppressHydrationWarning>
+        <head>
+          <script dangerouslySetInnerHTML={{ __html: themeInitScript(project.config.theme.defaultMode) }} />
+          <style>{`:root{--accent-base:${accent}}`}</style>
+        </head>
+        <body className="min-h-screen bg-bg text-fg">
+          <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-raised focus:px-3 focus:py-2 focus:shadow-pop">
+            Skip to content
+          </a>
+          <SearchProvider basePath={site.basePath}>
+            <Header site={site} nav={source.nav} defaultMode={project.config.theme.defaultMode} sections={sections(source)} />
+            <main id="main">{children}</main>
+          </SearchProvider>
+        </body>
+      </html>
+    );
+  }
+
+  async function Page({ params }: { params: Promise<Params> }) {
+    const { path = [] } = await params;
+    const route = routeFor(path);
+    if (!route) notFound();
+    const source = load();
+    switch (route.kind) {
+      case "home":
+        return <HomePage source={source} />;
+      case "doc": {
+        const doc = source.getDoc(route.slug);
+        if (!doc) {
+          if (route.slug.length === 0) return <HomePage source={source} />;
+          notFound();
+        }
+        return (
+          <DocsFrame source={source}>
+            <DocPage source={source} doc={doc} />
+          </DocsFrame>
+        );
+      }
+      case "catalog":
+        return <CatalogIndexPage source={source} />;
+      case "catalog-type": {
+        const type = source.catalog.types.find((t) => t.id === route.type);
+        if (!type) notFound();
+        return <CatalogTypePage source={source} type={type} />;
+      }
+      case "entity": {
+        const entity = source.catalog.entities.get(route.id);
+        if (!entity || entity.type !== route.type) notFound();
+        return <EntityPage source={source} entity={entity} />;
+      }
+      case "glossary":
+        return <GlossaryPage source={source} />;
+    }
+  }
+
+  function generateStaticParams(): Params[] {
+    return allPaths(load()).map((path) => ({ path }));
+  }
+
+  async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
+    const { path = [] } = await params;
+    const source = load();
+    const site = project.config.name;
+    const route = routeFor(path);
+    let title: string | undefined;
+    let description = project.config.description;
+    if (route?.kind === "doc") {
+      const doc = source.getDoc(route.slug);
+      title = doc?.frontmatter.title;
+      description = doc?.frontmatter.description ?? description;
+    } else if (route?.kind === "entity") {
+      const e = source.catalog.entities.get(route.id);
+      title = e?.name;
+      description = e?.summary ?? description;
+    } else if (route?.kind === "catalog") title = "Catalog";
+    else if (route?.kind === "catalog-type") title = source.catalog.types.find((t) => t.id === route.type)?.plural;
+    else if (route?.kind === "glossary") title = "Glossary";
+    return { title: title ? `${title} · ${site}` : site, description };
+  }
+
+  /** Static search corpus, emitted as /search-index.json at build time. */
+  function searchIndex() {
+    return Response.json(buildSearchRecords(load()));
+  }
+
+  return { RootLayout, Page, generateStaticParams, generateMetadata, searchIndex };
+}

@@ -1,0 +1,9 @@
+- id: ttl
+  term: TTL
+  aliases: [time to live]
+  definition: How long a cached entry is considered fresh after it is written. After the TTL elapses the entry is expired and the next read must refill it, unless stale reads are allowed.
+  seeAlso: [stale-while-revalidate]
+- id: stale-while-revalidate
+  term: Stale-while-revalidate
+  aliases: [SWR]
+  definition: Serving an expired entry for a bounded window while a single background request refreshes it, so readers never wait for the refill.

@@ -1,0 +1,9 @@
+id: catalog-db
+type: database
+name: Catalog Database
+summary: Relational store for products, variants, media references and price rules.
+owner: Data Infrastructure
+lifecycle: production
+fields: { engine: "PostgreSQL 16, 1 primary + 2 replicas", tier: critical }
+relations:
+  - { type: partOf, target: halden-commerce }

@@ -1,0 +1,11 @@
+id: catalog-cache
+type: cache
+name: Catalog Cache
+summary: Shared in-memory cache of product documents in front of the catalog database. Absorbs about 95% of product reads.
+owner: Catalog Platform
+lifecycle: production
+tags: [read-through]
+fields: { engine: "Redis-compatible, 3 shards", ttl: "300 s ± 10% jitter", keyPattern: "product:v3:{productId}", eviction: "allkeys-LRU" }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: caches, target: catalog-db, note: "Product documents assembled from catalog-db rows." }

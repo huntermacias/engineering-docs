@@ -1,0 +1,11 @@
+id: payments-adapter
+type: service
+name: Payments Adapter
+summary: Translates Halden payment requests to the Paylane provider API, enforces idempotency and maps provider errors to stable codes.
+owner: Payments
+lifecycle: production
+tags: [pci-scope]
+fields: { language: Java, runtime: Kubernetes, tier: critical, repository: halden/payments-adapter, oncall: payments-primary }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: calls, target: paylane, label: HTTPS, note: "Circuit breaker opens at 50% errors over 20 requests." }

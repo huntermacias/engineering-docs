@@ -1,0 +1,7 @@
+id: parcelpoint
+type: external
+name: ParcelPoint (fictional)
+summary: Fictional carrier aggregation API used for shipping quotes and labels.
+owner: Fulfilment
+lifecycle: production
+fields: { sla: "99.9% monthly", support: "Email, next business day" }
