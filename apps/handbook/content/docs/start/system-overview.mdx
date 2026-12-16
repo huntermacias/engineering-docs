@@ -33,4 +33,4 @@ The diagram is generated from the [catalog](/catalog/). Solid lines are synchron
 
 **Checkout is synchronous until payment is authorised.** Everything after authorisation, including shipping quotes and confirmation email, is driven by `order-events` so that a slow carrier cannot fail a checkout.
 
-**External providers sit behind adapters.** The [Payments Adapter](entity:payments-adapter) owns retries, idempotency and circuit breaking for Paylane, so no other service talks to a provider directly.
+**External providers sit behind adapters.** The [Payments Adapter](entity:payments-adapter) owns retries, idempotency and circuit breaking for Brightvane, so no other service talks to a provider directly.

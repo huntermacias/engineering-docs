@@ -5,6 +5,7 @@ import { ContentError, errorLine } from "./errors";
 import { type Frontmatter, parseFrontmatter } from "./frontmatter";
 import { readContentFile, toRel, walk } from "./fs";
 import { loadGlossary, type Term } from "./glossary";
+import { buildGraph, type Graph } from "./graph";
 import { buildNavTree, flattenPages, type NavNode } from "./nav";
 import { extractStructure, type TextSection, type TocEntry } from "./structure";
 
@@ -31,6 +32,7 @@ export interface Source {
   nav: NavNode[];
   catalog: Catalog;
   glossary: Term[];
+  graph: Graph;
   getDoc(slug: string[]): DocRecord | undefined;
   /** Resolves a docs-relative path such as "caching/expiration" to a document. */
   resolveDocPath(ref: string): DocRecord | undefined;
@@ -105,6 +107,22 @@ export function getSource(project: StrataProject): Source {
     }
   }
 
+  const graph = buildGraph(
+    catalog,
+    docs.map((d) => ({
+      title: d.frontmatter.title,
+      url: d.url,
+      kind: d.frontmatter.kind,
+      file: d.file,
+      slug: d.slug.join("/"),
+      entities: d.frontmatter.entities,
+      lastVerified: d.frontmatter.lastVerified,
+      verifyEvery: d.frontmatter.verifyEvery,
+      owner: d.frontmatter.owner,
+    })),
+    project.config,
+  );
+
   const source: Source = {
     project,
     contentRoot,
@@ -113,6 +131,7 @@ export function getSource(project: StrataProject): Source {
     nav,
     catalog,
     glossary,
+    graph,
     getDoc: (slug) => bySlug.get(slug.join("/")),
     resolveDocPath: (ref) => bySlug.get(ref.replace(/^\/+|\/+$/g, "").replace(/\.mdx?$/, "").replace(/\/index$/, "")),
     neighbours: (url) => {

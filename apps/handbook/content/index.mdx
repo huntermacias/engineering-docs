@@ -3,9 +3,26 @@ title: Halden engineering handbook
 kind: overview
 ---
 
-<Hero title="How Halden works, in one place" eyebrow="Halden engineering handbook · fictional system">
-Architecture, interfaces, operational knowledge and performance evidence for the Halden commerce platform. Every component, figure and incident here is synthetic.
+<Hero title="Understand any part of Halden without asking around" eyebrow="Halden engineering handbook · fictional system">
+Services, interfaces, data, failure behaviour, tests and operations for the Halden commerce platform, kept as one connected model. Start from a question, a component, or a field in a response. Every component, figure and incident here is synthetic.
 </Hero>
+
+<Section title="Start from a question" description="Each answer is a live view of the model, not a page someone has to keep in sync.">
+  <Questions>
+    <Ask role="New here" href="/docs/start/system-overview" answer="Capabilities, the services behind them, and who owns each one.">What does Halden do, and who runs it?</Ask>
+    <Ask role="Building" href="entity:get-product?field=price.amountMinor#interface" answer="Trace a response field back through Pricing Service to the price_rules table.">Where does the price in a product response come from?</Ask>
+    <Ask role="On call" href="/impact/?failed=catalog-cache" answer="Fail any component and watch the impact spread to endpoints and capabilities.">What breaks if the catalog cache goes down?</Ask>
+    <Ask role="On call" href="entity:payment-provider-unavailable" answer="Meaning, causes, the alert that fires, and the runbook to follow.">Why is checkout returning PAYMENT_PROVIDER_UNAVAILABLE?</Ask>
+    <Ask role="Testing" href="entity:place-order#verify" answer="Which scenarios have tests, which do not, and the gaps the team already knows about.">What is tested on order placement, and what is not?</Ask>
+    <Ask role="Building" href="entity:catalog-service#develop" answer="Run, test, debug and configure it locally, in staging and in production.">How do I run the catalog service on my laptop?</Ask>
+    <Ask role="Leading" href="entity:checkout-service#evolve" answer="Each criterion scored with the evidence behind it, and how it changed.">How mature is checkout, and why do we think so?</Ask>
+    <Ask role="Maintaining" href="/health/" answer="Stale verification, untraced fields, alerts without runbooks, each with a fix.">What knowledge here needs attention?</Ask>
+  </Questions>
+</Section>
+
+<Section title="The system, layer by layer" description="From what customers can do down to the tables that hold the data. Hover anything to see the column of the system it connects to.">
+  <Atlas />
+</Section>
 
 <Section title="Start here" description="Four documents that give a new engineer a working model of the platform.">
   <Paths>
@@ -14,10 +31,6 @@ Architecture, interfaces, operational knowledge and performance evidence for the
     <PathStep step="03" href="/docs/architecture/caching/cache-expiration" title="Catalog cache expiration">Why product reads are fast and how refills stay safe.</PathStep>
     <PathStep step="04" href="/docs/architecture/request-lifecycle" title="Order placement">What happens between "Place order" and confirmation.</PathStep>
   </Paths>
-</Section>
-
-<Section title="Platform map" description="Generated from catalog relationships. Select a component to trace what it depends on.">
-  <ServiceTopology from="catalog" system="halden-commerce" title="Halden platform" height={460} />
 </Section>
 
 <Section>

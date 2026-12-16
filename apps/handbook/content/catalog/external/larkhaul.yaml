@@ -1,6 +1,6 @@
-id: parcelpoint
+id: larkhaul
 type: external
-name: ParcelPoint (fictional)
+name: Larkhaul (fictional)
 summary: Fictional carrier aggregation API used for shipping quotes and labels.
 owner: Fulfilment
 lifecycle: production

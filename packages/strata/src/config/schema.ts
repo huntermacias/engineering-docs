@@ -84,8 +84,30 @@ export const siteConfigSchema = z.object({
       relationTypes: z.record(z.string(), relationTypeSchema).default({}),
       /** Relation type that expresses membership of a system, used by <ServiceTopology system="…">. */
       membershipRelation: z.string().default("partOf"),
+      /** Relation from a service or endpoint to the business capability it supports. */
+      capabilityRelation: z.string().default("supports"),
+      /** Entity type used for business capabilities, if any. */
+      capabilityType: z.string().default("capability"),
     })
-    .default({ entityTypes: [], relationTypes: {}, membershipRelation: "partOf" }),
+    .default({ entityTypes: [], relationTypes: {}, membershipRelation: "partOf", capabilityRelation: "supports", capabilityType: "capability" }),
+  /** Maturity rubric used by assessment facets. */
+  assessment: z
+    .object({
+      criteria: z
+        .array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            description: z.string(),
+            /** What each level 0–3 means for this criterion. */
+            levels: z.tuple([z.string(), z.string(), z.string(), z.string()]),
+          }),
+        )
+        .default([]),
+    })
+    .default({ criteria: [] }),
+  /** Knowledge older than this many days is flagged as needing verification. */
+  verifyAfterDays: z.number().int().positive().default(180),
   search: z
     .object({
       /** Extra terms that should be treated as one token, e.g. product identifiers. */

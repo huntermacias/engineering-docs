@@ -4,14 +4,95 @@ name: Catalog Service
 summary: Owns product data and serves product and listing reads. Reads through the catalog cache and falls back to the catalog database on a miss.
 owner: Catalog Platform
 lifecycle: production
+lastVerified: 2026-12-02
 tags: [read-heavy, cached]
+purpose: Product reads outnumber every other request in Halden by roughly 20 to 1. This service exists to make them fast and cheap without letting product data drift from its source of truth.
+responsibilities:
+  - Serve product detail and listing reads for the Storefront API.
+  - Keep cached product documents consistent with the catalog database and with stock changes.
+  - Assemble the customer-facing product from product, translation, variant, media, price and stock data.
+nonGoals:
+  - Computing prices. Pricing owns price rules and promotions; this service only asks for quotes.
+  - Reserving stock. Availability shown here is advisory; checkout reserves.
 fields: { language: Go, runtime: Kubernetes, tier: critical, repository: halden/catalog-service, oncall: catalog-primary }
 relations:
   - { type: partOf, target: halden-commerce }
-  - { type: readsFrom, target: catalog-cache, label: GET, note: "Read-through cache, 25 ms timeout." }
-  - { type: readsFrom, target: catalog-db, label: SQL, note: "Cache refill path. Shared pool of 48 connections." }
-  - { type: calls, target: pricing-service, label: gRPC, note: "Price enrichment for product detail responses." }
-  - { type: consumes, target: inventory-updates }
+  - type: readsFrom
+    target: catalog-cache
+    label: GET
+    note: "Read-through cache, 25 ms timeout."
+    failure: { onFailure: fallback, timeoutMs: 25, behaviour: "Treats the read as a miss and loads the product from the catalog database.", sideEffect: "Every read now reaches the database. At peak (2,000 req/s) the 48-connection pool saturates within seconds; see the cache stampede runbook." }
+  - type: readsFrom
+    target: catalog-db
+    label: SQL
+    note: "Cache refill path. Shared pool of 48 connections."
+    failure: { onFailure: degrade, timeoutMs: 250, behaviour: "Cached products keep serving (about 97% of reads). Misses return 503 CATALOG_UNAVAILABLE.", error: catalog-unavailable }
+  - type: calls
+    target: pricing-service
+    label: gRPC
+    note: "Price enrichment for product detail responses."
+    failure: { onFailure: degrade, timeoutMs: 80, retries: 0, behaviour: "Responds with price null and purchasable false (rule R2). Product pages stay up without a buy button." }
+  - type: consumes
+    target: inventory-updates
+    failure: { onFailure: queue, behaviour: "Availability in cached documents goes stale until consumption resumes; entries still refresh on expiry within 300 s." }
   - { type: exposes, target: catalog-api }
 links:
   - { label: "Product read path", href: "/docs/architecture/caching/cache-expiration/" }
+signals:
+  - { id: catalog-overview, kind: dashboard, title: "Catalog service overview", where: "Dashboards › Catalog › Service overview", description: "Request rate, errors and latency per RPC, cache hit ratio and database pool usage on one screen. Start here." }
+  - { id: catalog-logs, kind: logs, title: "Catalog service errors", query: '{service="catalog-service"} | json | level="error"', language: LogQL, description: "All error logs. Every line carries request_id and product_id." }
+  - { id: catalog-refills, kind: metric, title: "Refills in flight", description: "Concurrent cache refills. Should stay near zero; a spike that matches pool usage is a stampede.", query: "sum(catalog_cache_refills_inflight)", language: PromQL, diagnoses: [catalog-unavailable] }
+  - { id: catalog-get-product-latency-high, kind: alert, title: "GetProduct p99 above 150 ms", severity: page, condition: "p99 > 150 ms for 5 minutes", query: "histogram_quantile(0.99, sum by (le) (rate(catalog_get_product_seconds_bucket[5m]))) > 0.15", language: PromQL, runbook: doc:operations/runbooks/catalog-cache-stampede, diagnoses: [catalog-unavailable] }
+  - { id: catalog-error-rate-high, kind: alert, title: "Product read errors above 1%", severity: page, condition: "5xx ratio > 1% for 3 minutes", runbook: doc:operations/dependency-failures, diagnoses: [catalog-unavailable] }
+  - { id: catalog-consumer-lag, kind: alert, title: "inventory-updates consumer lag above 30 s", severity: ticket, condition: "lag > 30 s for 10 minutes", description: "Availability on product pages is going stale." }
+develop:
+  environments: [local, staging, production]
+  run:
+    - { label: "Run with local dependencies", command: "make dev", note: "Starts PostgreSQL and a cache container, seeds 500 synthetic products (including p-48213) and serves gRPC on :7070." }
+    - { label: "Run against staging data", command: "make dev STAGING_READONLY=1", note: "Read-only replica access through the dev proxy. Requires the catalog-dev role." }
+  test:
+    - { label: "Unit and contract tests", command: "make test" }
+    - { label: "Integration tests (containers)", command: "make test-integration" }
+    - { label: "Load test against staging", command: "make load SCENARIO=cache-flush RATE=2000" }
+  debug:
+    - { title: "Force a cache miss", text: "Delete one product's entry; the next read rebuilds it from the database.", command: "redis-cli -p 6380 DEL product:v3:p-48213" }
+    - { title: "Inspect a cached document", text: "Documents are JSON with every locale's title.", command: "redis-cli -p 6380 GET product:v3:p-48213 | jq" }
+    - { title: "Trace a single request end to end", text: "The gateway honours this header in non-production environments and samples the trace at 100%.", command: "curl -H 'x-halden-debug: trace' localhost:8080/v1/products/p-48213" }
+  config:
+    - { key: CATALOG_CACHE_TTL, description: "Base TTL for product documents.", default: "300s", env: { local: "30s", staging: "60s", production: "300s" }, affects: [catalog-cache] }
+    - { key: CATALOG_CACHE_TTL_JITTER_PCT, description: "Random ± spread applied to each TTL (ADR-0007).", default: "10", env: { local: "10", staging: "10", production: "10" }, affects: [catalog-cache] }
+    - { key: CATALOG_COALESCE_REFILLS, description: "Concurrent misses for one key wait for a single refill.", default: "true", env: { local: "true", staging: "true", production: "true" }, affects: [catalog-cache, catalog-db] }
+    - { key: CATALOG_DB_POOL_SIZE, description: "Connections to the catalog database read replicas.", default: "10", env: { local: "10", staging: "24", production: "48" }, affects: [catalog-db] }
+    - { key: PRICING_DEADLINE_MS, description: "Deadline for PriceQuote; on expiry the product is returned without a price.", default: "80", env: { local: "500", staging: "80", production: "80" }, affects: [pricing-service, get-product] }
+    - { key: IMAGE_BASE_URL, description: "Prefix for image paths in responses.", env: { local: "http://localhost:9000/img", staging: "https://img.staging.halden.example", production: "https://img.halden.example" }, affects: [get-product] }
+    - { key: CATALOG_DB_PASSWORD, description: "Read-replica credentials, injected from the secret store.", secret: true, env: { local: "dev-only", staging: "secret store", production: "secret store" }, affects: [catalog-db] }
+verification:
+  tests:
+    - { id: get-product-contract, name: "GetProduct contract", kind: contract, covers: [get-product#hit, get-product#not-found, get-product#invalid-id], location: "tests/contract/get_product_test.go", command: "make test-contract", runs: every-change }
+    - { id: cache-refill-integration, name: "Cache refill and coalescing", kind: integration, covers: [get-product#miss, catalog-cache], location: "tests/integration/refill_test.go", command: "make test-integration RUN=Refill", runs: every-change }
+    - { id: title-fallback-unit, name: "Title language fallback", kind: unit, covers: [get-product#localized], location: "internal/product/title_test.go", runs: every-change }
+    - { id: pricing-degradation-integration, name: "Pricing timeout degrades to null price", kind: integration, covers: [get-product#pricing-degraded, pricing-service], location: "tests/integration/pricing_timeout_test.go", status: flaky, runs: every-change, note: "Times out on shared CI runners about 1 run in 30; tracked as a known flake." }
+    - { id: cache-flush-load, name: "Cold-cache load test at 2,000 req/s", kind: load, covers: [get-product#miss, catalog-cache, catalog-db], command: "make load SCENARIO=cache-flush RATE=2000", runs: pre-release, note: "Passes when p99 stays under 150 ms and pool usage under 80%. Results feed the benchmarking page." }
+    - { id: catalog-db-failover-chaos, name: "Catalog database failover drill", kind: chaos, covers: [get-product#catalog-unavailable, catalog-db], status: planned, note: "Planned for Q1. Today failover is only exercised by real incidents." }
+  data:
+    - { name: "Seed catalog", description: "500 synthetic products with de and nb translations, three regions of prices and one product (p-00000) that is retired.", command: "make seed" }
+    - { name: "Stampede fixture", description: "Writes 2,000 cache entries with identical expiry to reproduce a synchronized expiry locally.", command: "make fixture-stampede" }
+  gaps:
+    - { text: "No automated test covers availability going stale when the inventory-updates consumer lags.", severity: medium }
+  release:
+    - "Contract and integration tests pass on the merge commit."
+    - "Canary at 5% for 30 minutes while watching GetProduct p99 and the product error rate."
+    - "Any change to the cache key version needs a warm-up plan (ADR-0007): a cold cache at peak saturates the database."
+assessment:
+  date: 2026-11-28
+  by: Quarterly architecture review
+  scores:
+    operability: { level: 3, note: "Paging alerts have runbooks, and the stampede runbook was used successfully in two incidents this year.", evidence: [signal:catalog-get-product-latency-high, signal:catalog-error-rate-high, doc:operations/runbooks/catalog-cache-stampede] }
+    resilience: { level: 2, note: "Every dependency has a designed degradation. Database failover has never been drilled.", evidence: [test:pricing-degradation-integration, test:catalog-db-failover-chaos, doc:decisions/adr-0007-jittered-ttl-and-coalescing] }
+    verification: { level: 2, note: "Contract and integration tests gate releases. One flaky test and no failover drill keep this from 3.", evidence: [test:get-product-contract, test:cache-refill-integration, test:pricing-degradation-integration] }
+    performance: { level: 3, note: "p99 budget of 150 ms is alerted on and load-tested before each release.", evidence: [test:cache-flush-load, doc:performance/benchmarking] }
+    security: { level: 2, note: "No personal data. Access to staging replicas is role-gated; not yet continuously checked.", evidence: [] }
+    knowledge: { level: 3, note: "Every get-product response field is traced to its source table.", evidence: [get-product, doc:architecture/caching/cache-expiration] }
+  previous:
+    - { date: 2026-08-26, scores: { operability: 2, resilience: 1, verification: 2, performance: 2, security: 2, knowledge: 1 } }
+    - { date: 2026-05-20, scores: { operability: 1, resilience: 1, verification: 1, performance: 2, security: 1, knowledge: 1 } }

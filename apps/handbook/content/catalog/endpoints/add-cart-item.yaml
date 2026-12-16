@@ -1,0 +1,83 @@
+id: add-cart-item
+type: endpoint
+name: Add an item to a cart
+summary: Adds a variant to the session's cart, or increases its quantity, after a non-reserving availability check.
+owner: Checkout
+lifecycle: production
+lastVerified: 2026-11-10
+relations:
+  - { type: partOf, target: storefront-api }
+  - { type: routedThrough, target: edge-gateway, failure: { onFailure: fail, behaviour: "No request reaches Halden." } }
+  - { type: servedBy, target: cart-service, failure: { onFailure: fail, timeoutMs: 500, behaviour: "Returns 503; the item is not added." } }
+  - { type: supports, target: cart-management }
+interface:
+  protocol: http
+  method: POST
+  path: /v1/carts/{cartId}/items
+  operation: halden.cart.v1.CartService/AddItem
+  auth: session
+  idempotent: false
+  params:
+    - { name: cartId, in: path, type: string, required: true, pattern: "^c-[a-z0-9]{8}$", example: c-7k2m9x4q, description: "Cart id from the session. Carts belong to one session." }
+    - { name: sku, in: body, type: string, required: true, example: FJ-RJ-M-NVY, description: "Variant SKU from the product's variants." }
+    - { name: quantity, in: body, type: integer, required: true, min: 1, max: 10, example: 1, description: "Units to add. Lines are capped at 10 units." }
+  rules:
+    - { id: C1, at: cart-service, text: "A line holds at most 10 units. Adding beyond that is a validation error, not a silent cap." }
+    - { id: C2, at: cart-service, text: "Availability is checked without reserving stock. Stock is only reserved at checkout." }
+    - { id: C3, at: cart-service, text: "If inventory does not answer within 150 ms, the item is added anyway and marked unchecked; checkout re-validates." }
+  pipeline:
+    - { at: edge-gateway, kind: receive, title: "Accept request", template: "POST /v1/carts/{cartId}/items\n{ \"sku\": \"{sku}\", \"quantity\": {quantity} }" }
+    - { at: cart-service, kind: validate, title: "Validate body", template: "assert 1 <= {quantity} <= 10   // rule C1", rules: [C1] }
+    - { at: session-store, kind: fetch, title: "Load cart", template: "GET cart:{cartId}", scenarios: [added, insufficient-stock, inventory-degraded] }
+    - { at: inventory-service, kind: enrich, title: "Check availability", detail: "Read-only; nothing is reserved.", template: "CheckAvailability { sku: \"{sku}\", quantity: {quantity}, region: EU }", scenarios: [added, insufficient-stock], rules: [C2] }
+    - { at: inventory-service, kind: enrich, title: "Check availability (times out)", template: "CheckAvailability { sku: \"{sku}\" }   → DEADLINE_EXCEEDED after 150 ms", scenarios: [inventory-degraded], rules: [C3] }
+    - { at: session-store, kind: persist, title: "Save cart", template: "SET cart:{cartId} <cart> KEEPTTL", scenarios: [added, inventory-degraded] }
+    - { at: edge-gateway, kind: respond, title: "Respond", template: "200 OK", scenarios: [added, inventory-degraded] }
+  response:
+    fields:
+      - name: cartId
+        type: string
+        lineage: [{ at: cart-service, field: Cart.id, op: copy }, { at: session-store, field: "cart:{id}", op: source }]
+      - name: items
+        type: "object[]"
+        fields:
+          - { name: sku, type: string, lineage: [{ at: cart-service, field: Line.sku, op: copy }, { at: session-store, field: "cart.lines[].sku", op: source }] }
+          - { name: quantity, type: integer, lineage: [{ at: cart-service, field: Line.quantity, op: compute, code: "existing + requested", note: "Rule C1 caps at 10." }, { at: session-store, field: "cart.lines[].quantity", op: source }] }
+      - name: itemCount
+        type: integer
+        lineage: [{ at: cart-service, field: Cart.item_count, op: compute, code: "sum(lines[].quantity)" }]
+      - name: availabilityChecked
+        type: boolean
+        description: False when the inventory check timed out (rule C3).
+        lineage: [{ at: cart-service, field: Cart.availability_checked, op: compute }, { at: inventory-service, field: CheckAvailabilityResponse.ok, op: read }, { at: stock-levels, field: available, op: source }]
+  scenarios:
+    - id: added
+      label: Item added
+      when: Stock is available and the cart has room.
+      params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 1 }
+      status: 200
+      latencyMs: 21
+      response: { cartId: c-7k2m9x4q, items: [{ sku: FJ-RJ-M-NVY, quantity: 1 }], itemCount: 1, availabilityChecked: true }
+    - id: insufficient-stock
+      label: Not enough stock
+      when: Fewer units are available than requested.
+      params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 4 }
+      status: 409
+      error: insufficient-stock
+      latencyMs: 19
+    - id: inventory-degraded
+      label: Inventory slow
+      when: The inventory service does not answer within 150 ms.
+      params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 1 }
+      status: 200
+      latencyMs: 168
+      response: { cartId: c-7k2m9x4q, items: [{ sku: FJ-RJ-M-NVY, quantity: 1 }], itemCount: 1, availabilityChecked: false }
+    - id: invalid-quantity
+      label: Quantity out of range
+      when: The client asks for more than 10 units on one line.
+      params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 12 }
+      status: 400
+      error: validation-failed
+      latencyMs: 4
+      invalidParams: true
+  errors: [validation-failed, insufficient-stock, rate-limited]

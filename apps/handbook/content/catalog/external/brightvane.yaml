@@ -1,6 +1,6 @@
-id: paylane
+id: brightvane
 type: external
-name: Paylane (fictional)
+name: Brightvane (fictional)
 summary: Fictional third-party payment service provider used for card authorisation and capture.
 owner: Payments
 lifecycle: production

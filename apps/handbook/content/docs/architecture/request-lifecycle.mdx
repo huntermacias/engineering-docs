@@ -5,7 +5,7 @@ description: What happens between a shopper pressing "Place order" and the confi
 kind: concept
 owner: Checkout
 lastVerified: 2026-11-21
-entities: [checkout-service, payments-adapter, inventory-service, order-events, order-worker]
+entities: [checkout-service, payments-adapter, inventory-service, order-events, order-worker, place-order, checkout, idempotency-conflict, payment-provider-unavailable]
 related: [operations/dependency-failures, decisions/adr-0004-transactional-outbox]
 ---
 
@@ -29,4 +29,4 @@ VALUES ($1, 'order.placed', $2);
 
 ## Asynchronous part
 
-A relay publishes outbox rows to [order-events](entity:order-events) within about a second. The [Order Worker](entity:order-worker) consumes them to request shipping quotes and send confirmations. If ParcelPoint is unavailable the worker retries with backoff; the order is already placed, so the shopper is unaffected. [ADR-0004](../decisions/adr-0004-transactional-outbox.mdx) explains why the outbox was chosen over publishing directly.
+A relay publishes outbox rows to [order-events](entity:order-events) within about a second. The [Order Worker](entity:order-worker) consumes them to request shipping quotes and send confirmations. If Larkhaul is unavailable the worker retries with backoff; the order is already placed, so the shopper is unaffected. [ADR-0004](../decisions/adr-0004-transactional-outbox.mdx) explains why the outbox was chosen over publishing directly.

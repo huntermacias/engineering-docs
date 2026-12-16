@@ -4,12 +4,36 @@ name: Edge Gateway
 summary: Terminates TLS, authenticates sessions, applies per-client rate limits and routes Storefront API requests to internal services.
 owner: Edge & Traffic
 lifecycle: production
+lastVerified: 2026-10-30
 tags: [edge, rate-limiting]
+purpose: One place to enforce authentication, rate limits and request validation, so internal services can trust what reaches them.
+responsibilities:
+  - Translate Storefront API REST calls to internal gRPC with per-route deadlines.
+  - Reject malformed requests before they consume service capacity.
+  - Keep failures of one internal service from affecting routes that do not use it.
 fields: { tier: critical, runtime: "Envoy-based proxy" }
 relations:
   - { type: partOf, target: halden-commerce }
   - { type: exposes, target: storefront-api }
-  - { type: calls, target: catalog-service, label: gRPC, note: "Product and listing reads. 300 ms deadline." }
-  - { type: calls, target: cart-service, label: gRPC }
-  - { type: calls, target: checkout-service, label: gRPC, note: "2 s deadline; checkout is not retried at the edge." }
-  - { type: readsFrom, target: session-store, note: "Session lookup on every authenticated request." }
+  - type: calls
+    target: catalog-service
+    label: gRPC
+    note: "Product and listing reads. 300 ms deadline."
+    failure: { onFailure: isolate, timeoutMs: 300, retries: 0, behaviour: "Product routes return 503 CATALOG_UNAVAILABLE. Cart and checkout routes are unaffected.", error: catalog-unavailable }
+  - type: calls
+    target: cart-service
+    label: gRPC
+    failure: { onFailure: isolate, timeoutMs: 500, behaviour: "Cart routes return 503. Browsing is unaffected." }
+  - type: calls
+    target: checkout-service
+    label: gRPC
+    note: "2 s deadline; checkout is not retried at the edge."
+    failure: { onFailure: isolate, timeoutMs: 2000, retries: 0, behaviour: "Checkout returns 503. Not retried at the edge: only the client holds the idempotency key." }
+  - type: readsFrom
+    target: session-store
+    note: "Session lookup on every authenticated request."
+    failure: { onFailure: degrade, timeoutMs: 20, behaviour: "Requests continue as anonymous with region EU. Personalisation is lost and cart routes fail." }
+signals:
+  - { id: edge-overview, kind: dashboard, title: "Edge traffic", where: "Dashboards › Edge › Traffic", description: "Requests, status codes and upstream latency per route." }
+  - { id: edge-rate-limited, kind: logs, title: "Rate-limited clients", query: '{service="edge-gateway"} | json | status="429"', language: LogQL, diagnoses: [rate-limited] }
+  - { id: edge-5xx-high, kind: alert, title: "Storefront API 5xx above 2%", severity: page, condition: "5xx ratio > 2% for 3 minutes, any route", runbook: doc:operations/dependency-failures }

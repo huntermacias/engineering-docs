@@ -74,6 +74,72 @@ relations:
 
 Relation types, their inverse labels and how they draw (`sync`, `async`, `data`, `none`) are configured per project.
 
+### Facets: knowledge the framework understands
+
+Any entity may carry these optional blocks. Each is validated, cross-referenced, and rendered as a lens on the entity's page. See [ADR 0010](adr/0010-facets-and-knowledge-graph.md) and the Halden files under `apps/handbook/content/catalog/` for complete examples.
+
+```yaml
+purpose: Why this exists, in one sentence.
+responsibilities: [What it owns]
+nonGoals: [What people assume it does but it does not]
+lastVerified: 2026-12-02          # checked against verifyAfterDays in strata.config.tsx
+
+relations:
+  - type: calls
+    target: pricing-service
+    failure:                       # what this caller does when the target fails
+      onFailure: fallback          # fail | fallback | degrade | isolate | queue | ignore
+      timeoutMs: 80
+      retries: 0
+      behaviour: "Returns the product with price null."
+      error: catalog-unavailable   # an error entity callers then see (optional)
+
+interface:                         # endpoints
+  method: GET
+  path: /v1/products/{productId}
+  params:   [{ name: productId, in: path, type: string, required: true, pattern: "^p-\\d{5}$", example: p-48213 }]
+  rules:    [{ id: R1, at: catalog-service, text: "Only active products are visible." }]
+  pipeline: # every step a request takes; {param} placeholders are filled in the workbench
+    - { at: catalog-cache, kind: cache, title: "Read product document", scenarios: [hit], rules: [R1], template: "GET product:{productId}" }
+  response:
+    fields:
+      - name: price
+        type: object
+        nullable: true
+        nullWhen: Pricing did not answer in time.
+        fields:
+          - name: amountMinor
+            type: integer
+            lineage:               # from the response back to where the value is born
+              - { at: catalog-service, field: PriceQuote.amount_minor, op: copy }
+              - { at: pricing-service, op: compute, code: "base × (1 − percent_off / 100)" }
+              - { at: price-rules, field: base_amount_minor, op: source }
+  scenarios: [{ id: hit, label: Cache hit, when: "Fresh entry in the cache.", status: 200, response: { … } }]
+  errors: [product-not-found]
+
+columns: [{ name: base_amount_minor, type: bigint, description: "…" }]     # tables
+
+signals:                           # where to look, and what pages people
+  - { id: catalog-hit-ratio, kind: metric, title: "Cache hit ratio", where: "Dashboards › Catalog", query: "…" }
+  - { id: catalog-hit-ratio-low, kind: alert, title: "Hit ratio below 80%", severity: page, runbook: doc:operations/runbooks/catalog-cache-stampede }
+
+error: { code: PRODUCT_NOT_FOUND, status: 404, retryable: false, meaning: "…", clientAction: "…" }   # error entities
+
+develop:   { run: [...], test: [...], debug: [...], config: [{ key: CATALOG_CACHE_TTL, description: "…", env: { local: 30s, production: 300s } }] }
+verification:
+  tests: [{ id: get-product-contract, name: "GetProduct contract", kind: contract, covers: [get-product#hit], status: passing }]
+  gaps:  [{ text: "No test covers …", severity: high }]
+assessment:                        # criteria and their level texts are defined in strata.config.tsx
+  date: 2026-11-28
+  by: Quarterly architecture review
+  scores:
+    resilience: { level: 2, note: "Failover never drilled.", evidence: [test:catalog-db-failover-chaos, doc:decisions/adr-0007-jittered-ttl-and-coalescing] }
+```
+
+References use one syntax everywhere: `entity-id`, `entity-id#scenario`, `doc:path/to/doc`, `test:id`, `signal:id`. The build fails, naming the file, if any reference does not resolve, if a template uses an undeclared parameter, or if a test covers a scenario that does not exist.
+
+The **Knowledge health** page lists what the build can tell is missing or stale (unverified entities, fields without lineage, untested scenarios, alerts without runbooks, relations without failure behaviour), each with the file and line to edit and, where possible, a snippet to paste.
+
 ## Components
 
 ### Content

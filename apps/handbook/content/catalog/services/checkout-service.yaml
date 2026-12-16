@@ -4,13 +4,59 @@ name: Checkout Service
 summary: Orchestrates order placement. Reserves inventory, authorises payment through the payments adapter, writes the order and publishes an order event.
 owner: Checkout
 lifecycle: production
+lastVerified: 2026-11-02
 tags: [orchestrator, idempotent]
+purpose: Order placement touches four systems that can each fail independently. This service owns the sequence and guarantees the outcome is all-or-nothing from the customer's point of view.
+responsibilities:
+  - Make placement idempotent per Idempotency-Key.
+  - Reserve before charging; release on any failure.
+  - Write the order and its event atomically (transactional outbox).
+nonGoals:
+  - Fulfilment after placement; that belongs to the order worker.
 fields: { language: Go, runtime: Kubernetes, tier: critical, repository: halden/checkout-service, oncall: checkout-primary }
 relations:
   - { type: partOf, target: halden-commerce }
-  - { type: calls, target: cart-service, label: gRPC }
-  - { type: calls, target: inventory-service, label: gRPC, note: "Reserve stock; 400 ms deadline." }
-  - { type: calls, target: payments-adapter, label: gRPC, note: "Authorise payment; 1.5 s deadline, idempotency key per checkout session." }
-  - { type: writesTo, target: orders-db, label: SQL }
-  - { type: publishesTo, target: order-events, note: "Transactional outbox, published within 1 s of commit." }
+  - { type: calls, target: cart-service, label: gRPC, failure: { onFailure: fail, timeoutMs: 200, behaviour: "Placement fails with 503 before anything is reserved." } }
+  - { type: calls, target: inventory-service, label: gRPC, note: "Reserve stock; 400 ms deadline.", failure: { onFailure: fail, timeoutMs: 400, behaviour: "Placement fails with 503 before payment. Nothing is charged." } }
+  - { type: calls, target: payments-adapter, label: gRPC, note: "Authorise payment; 1.5 s deadline, idempotency key per checkout session.", failure: { onFailure: fail, timeoutMs: 1500, behaviour: "Releases the reservation and returns 503 PAYMENT_PROVIDER_UNAVAILABLE. The client can retry with the same key.", error: payment-provider-unavailable } }
+  - { type: writesTo, target: orders-db, label: SQL, failure: { onFailure: fail, timeoutMs: 500, behaviour: "Voids the authorisation, releases the reservation and returns 503." } }
+  - { type: publishesTo, target: order-events, note: "Transactional outbox, published within 1 s of commit.", failure: { onFailure: queue, behaviour: "Events wait in the outbox table and publish when the broker recovers. Placement is unaffected." } }
   - { type: exposes, target: checkout-api }
+signals:
+  - { id: checkout-overview, kind: dashboard, title: "Checkout funnel and errors", where: "Dashboards › Checkout › Placement", description: "Placements per minute, outcome by error code, and time spent in each step." }
+  - { id: checkout-logs, kind: logs, title: "Placement failures by key", query: '{service="checkout-service"} | json | idempotency_key="chk-3f9a1c7e-5b20-4d11"', language: LogQL, description: "Every step logs the idempotency key, so one query shows a whole attempt and its retries.", diagnoses: [payment-provider-unavailable, idempotency-conflict, insufficient-stock] }
+  - { id: checkout-error-rate-high, kind: alert, title: "Placement failures above 3%", severity: page, condition: "non-4xx failures > 3% of placements for 5 minutes", runbook: doc:operations/runbooks/payment-provider-outage, diagnoses: [payment-provider-unavailable] }
+  - { id: checkout-latency-high, kind: alert, title: "Placement p95 above 2 s", severity: ticket, condition: "p95 > 2 s for 15 minutes" }
+  - { id: outbox-lag, kind: metric, title: "Unpublished outbox rows", query: "max(checkout_outbox_unpublished_age_seconds)", language: PromQL, description: "Age of the oldest unpublished event. Above a minute means order-events is not receiving." }
+develop:
+  run:
+    - { label: "Run with fakes", command: "make dev", note: "Uses in-memory fakes for inventory and payments. Brightvane test tokens: pl_tok_visa_4242 (approves), pl_tok_declined_0002 (declines), pl_tok_timeout_0408 (hangs 3 s)." }
+  test:
+    - { label: "All tests", command: "make test" }
+  config:
+    - { key: PAYMENT_DEADLINE_MS, description: "Authorisation deadline.", default: "1500", env: { local: "1500", staging: "1500", production: "1500" }, affects: [payments-adapter] }
+    - { key: RESERVATION_TTL, description: "How long a reservation holds stock if placement does not finish.", default: "10m", env: { local: "1m", staging: "10m", production: "10m" }, affects: [inventory-service] }
+    - { key: OUTBOX_RELAY_INTERVAL, description: "Polling interval of the outbox relay.", default: "200ms", env: { local: "1s", staging: "200ms", production: "200ms" }, affects: [order-events] }
+verification:
+  tests:
+    - { id: place-order-contract, name: "PlaceOrder contract", kind: contract, covers: [place-order#placed, place-order#payment-declined, place-order#duplicate], location: "tests/contract/place_order_test.go", runs: every-change }
+    - { id: idempotency-integration, name: "Idempotent replay and key reuse", kind: integration, covers: [place-order#duplicate, place-order#key-reused, idempotency-conflict], runs: every-change }
+    - { id: payment-timeout-chaos, name: "Provider timeout releases stock", kind: chaos, covers: [place-order#payment-provider-unavailable, payments-adapter], runs: nightly, note: "Injects 3 s provider latency and asserts no order row and no reservation remain." }
+    - { id: stock-race-integration, name: "Last unit race", kind: integration, covers: [place-order#insufficient-stock], status: flaky, runs: every-change, note: "Depends on timing between two goroutines; being rewritten with a deterministic clock." }
+  gaps:
+    - { text: "No test covers the orders database failing after a successful authorisation (the void path).", severity: high }
+  release:
+    - "Contract tests pass."
+    - "Canary at 1% for one hour; compare placement failure rate with the stable version."
+assessment:
+  date: 2026-11-20
+  by: Quarterly architecture review
+  scores:
+    operability: { level: 2, note: "Paging alert has a runbook; the latency alert does not.", evidence: [signal:checkout-error-rate-high, signal:checkout-latency-high, doc:operations/runbooks/payment-provider-outage] }
+    resilience: { level: 3, note: "Every failure path is designed, and the provider timeout path is exercised nightly.", evidence: [test:payment-timeout-chaos, doc:decisions/adr-0004-transactional-outbox] }
+    verification: { level: 2, note: "Good contract coverage; the void path after a database failure is untested.", evidence: [test:place-order-contract, test:idempotency-integration] }
+    performance: { level: 1, note: "Latency is measured but has no agreed budget.", evidence: [signal:checkout-latency-high] }
+    security: { level: 3, note: "Card data never enters Halden; customer email is classified as personal data and masked in logs.", evidence: [orders] }
+    knowledge: { level: 2, note: "Endpoint and errors are documented; lineage for order totals is partial.", evidence: [place-order] }
+  previous:
+    - { date: 2026-08-19, scores: { operability: 2, resilience: 2, verification: 2, performance: 1, security: 3, knowledge: 1 } }

@@ -12,8 +12,9 @@ test("discovers a document through search", async ({ page, external }) => {
   await expect(page.getByRole("listbox")).toContainText("Runbook: catalog cache stampede");
   await input.fill("/v1/products");
   await expect(page.getByRole("listbox")).toContainText("Get a product");
+  await expect(page.getByRole("option").first()).toContainText("Get a productEndpoint");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/docs\/apis\/storefront-api\/#get-product/);
+  await expect(page).toHaveURL(/\/catalog\/endpoint\/get-product\//);
   void external;
 });
 
@@ -54,8 +55,7 @@ test("follows relationships between catalog entities and documents", async ({ pa
   await page.goto("/catalog/service/catalog-service/");
   await page.getByRole("link", { name: /Catalog Cache/ }).first().click();
   await expect(page).toHaveURL(/\/catalog\/cache\/catalog-cache\//);
-  await expect(page.getByRole("heading", { name: "Documentation" })).toBeVisible();
-  await page.getByRole("link", { name: "Catalog cache expiration" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Catalog cache expiration" }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Catalog cache expiration");
   void external;
 });

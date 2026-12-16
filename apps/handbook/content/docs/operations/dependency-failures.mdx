@@ -5,7 +5,7 @@ kind: reference
 owner: Site Reliability
 lastVerified: 2026-09-12
 verifyEvery: 90
-entities: [payments-adapter, paylane, parcelpoint, catalog-db]
+entities: [payments-adapter, brightvane, larkhaul, catalog-db]
 related: [architecture/request-lifecycle, operations/observability]
 ---
 
@@ -13,8 +13,8 @@ Each row describes the designed behaviour. If production behaves differently, th
 
 | Dependency down | Detected by | Behaviour | Shopper sees |
 | --- | --- | --- | --- |
-| [Paylane](entity:paylane) | Payments adapter circuit breaker | Breaker opens at 50% errors over 20 requests; authorisations fail fast for 30 s | "Payment unavailable, try again shortly" |
-| [ParcelPoint](entity:parcelpoint) | Order worker retries | Retries with exponential backoff and jitter, up to 6 hours | Nothing; confirmation email arrives late |
+| [Brightvane](entity:brightvane) | Payments adapter circuit breaker | Breaker opens at 50% errors over 20 requests; authorisations fail fast for 30 s | "Payment unavailable, try again shortly" |
+| [Larkhaul](entity:larkhaul) | Order worker retries | Retries with exponential backoff and jitter, up to 6 hours | Nothing; confirmation email arrives late |
 | [Catalog Database](entity:catalog-db) | Catalog refill errors | Hits continue to be served; misses fail with `catalog_unavailable` | Most products load; some return an error |
 | [Session Store](entity:session-store) | Gateway errors | Anonymous browsing continues; carts unavailable | "Your cart is temporarily unavailable" |
 

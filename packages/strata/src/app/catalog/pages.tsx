@@ -1,3 +1,4 @@
+import { Atlas } from "../atlas/atlas";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -91,6 +92,11 @@ export function CatalogIndexPage({ source }: { source: Source }) {
           </Link>
         ))}
       </div>
+      <section className="mt-10" aria-labelledby="atlas-title">
+        <h2 id="atlas-title" className="mb-1 text-[0.9375rem] font-semibold">The system, layer by layer</h2>
+        <p className="mb-4 text-[0.8125rem] text-muted">Hover any component to see everything above and below it that it connects to.</p>
+        <Atlas source={source} />
+      </section>
       {types.map((t) => (
         <section key={t.id} className="mt-10" aria-labelledby={`type-${t.id}`}>
           <div className="mb-3 flex items-baseline justify-between">
@@ -173,7 +179,7 @@ export function EntityPage({ source, entity }: { source: Source; entity: Entity 
         </div>
       </header>
 
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0">
           {(entity.outgoing.length > 0 || entity.incoming.length > 0) && (
             <section aria-labelledby="neighbourhood">
@@ -181,7 +187,7 @@ export function EntityPage({ source, entity }: { source: Source; entity: Entity 
                 Relationships
               </h2>
               <EntityNeighbourhood source={source} entity={entity} />
-              <div className="mt-6 grid gap-6 sm:grid-cols-2">
+              <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
                 {[...outgoing, ...incoming].map((group) => (
                   <div key={`${group.key}:${group.label}`}>
                     <h3 className="mb-2 text-xs font-medium capitalize text-subtle">{group.label}</h3>

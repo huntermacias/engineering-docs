@@ -1,0 +1,45 @@
+---
+title: "Runbook: payment provider outage"
+navTitle: Payment provider outage
+description: Keep checkout safe and customers informed while Brightvane is slow or down.
+kind: runbook
+owner: Payments
+lastVerified: 2026-11-18
+verifyEvery: 90
+entities: [payments-adapter, checkout-service, brightvane, payment-provider-unavailable, place-order]
+related: [operations/dependency-failures, decisions/adr-0004-transactional-outbox]
+---
+
+Use this runbook when **Brightvane circuit breaker open** or **Placement failures above 3%** pages, and the failures are [PAYMENT_PROVIDER_UNAVAILABLE](entity:payment-provider-unavailable).
+
+<Callout type="note" title="Synthetic">
+Brightvane is a fictional provider. Thresholds and timings here are illustrative.
+</Callout>
+
+## What customers see [#impact]
+
+[Place an order](entity:place-order) returns 503 with a retryable error. Nobody is charged and no stock stays reserved: checkout releases the reservation before responding. Browsing and carts are unaffected.
+
+## Confirm [#confirm]
+
+<Steps>
+<Step title="Check the breaker and provider latency">
+Open the payments adapter page and look at **Provider latency**. A p95 above 1.4 s means requests are timing out before the provider answers.
+</Step>
+<Step title="Rule out Halden">
+If the placement failure rate rose but the provider latency did not, the problem is upstream of payments. Check [Inventory Service](entity:inventory-service) reservation errors first.
+</Step>
+<Step title="Check the provider status page">
+Record the provider incident reference in the incident channel.
+</Step>
+</Steps>
+
+## Mitigate [#mitigate]
+
+1. **Do not raise the payment deadline.** Longer deadlines tie up checkout workers and turn a provider outage into a Halden outage.
+2. If the outage is expected to last more than 15 minutes, enable the storefront banner `checkout-degraded` so customers know to retry later.
+3. Leave the circuit breaker in automatic mode. Forcing it closed sends full traffic to a failing provider.
+
+## Recover [#recover]
+
+When the breaker closes, watch the **Unpublished outbox rows** metric and the placement rate return to baseline. Late provider approvals for requests Halden already failed are voided by the nightly reconciliation job; no manual action is needed unless reconciliation reports mismatches.

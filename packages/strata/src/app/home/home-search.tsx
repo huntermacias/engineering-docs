@@ -20,7 +20,7 @@ export function HomeSearch({ className }: { className?: string }) {
       )}
     >
       <Search size={16} aria-hidden />
-      <span className="flex-1">Search services, endpoints, runbooks…</span>
+      <span className="flex-1">Search a service, a response field, an error code, an alert…</span>
       <span className="flex gap-0.5">
         <Kbd>{mac ? "⌘" : "Ctrl"}</Kbd>
         <Kbd>K</Kbd>

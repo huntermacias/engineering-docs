@@ -1,0 +1,29 @@
+- id: stock-levels
+  type: table
+  name: stock_levels
+  summary: Units on hand and reserved, per SKU and warehouse.
+  owner: Fulfilment
+  lifecycle: production
+  lastVerified: 2026-10-14
+  relations:
+    - { type: storedIn, target: inventory-db }
+  columns:
+    - { name: sku, type: text, key: primary, references: product-variants.sku }
+    - { name: warehouse_id, type: text, key: primary, description: "Warehouses serve one or more regions." }
+    - { name: on_hand, type: integer }
+    - { name: reserved, type: integer, description: "Held by open checkout reservations." }
+    - { name: available, type: "integer (generated)", description: "on_hand − reserved. Never negative; enforced by a check constraint." }
+- id: reservations
+  type: table
+  name: reservations
+  summary: Short-lived stock holds created during checkout. Expire after 10 minutes if the order is not placed.
+  owner: Fulfilment
+  lifecycle: production
+  relations:
+    - { type: storedIn, target: inventory-db }
+  columns:
+    - { name: id, type: uuid, key: primary }
+    - { name: checkout_session_id, type: uuid, key: unique, description: "One reservation set per checkout session; makes reserve calls idempotent." }
+    - { name: sku, type: text }
+    - { name: quantity, type: integer }
+    - { name: expires_at, type: timestamptz }

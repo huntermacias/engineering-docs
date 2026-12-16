@@ -7,3 +7,5 @@ lifecycle: production
 fields: { engine: "Redis-compatible, replicated", ttl: "7 days sliding", keyPattern: "sess:{sessionId}", eviction: "noeviction" }
 relations:
   - { type: partOf, target: halden-commerce }
+signals:
+  - { id: session-store-latency, kind: metric, title: "Command latency", query: "histogram_quantile(0.99, sum by (le) (rate(session_store_command_seconds_bucket[5m])))", language: PromQL }

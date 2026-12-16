@@ -31,9 +31,11 @@ export function dataContext(ctx: RenderContext, component: string) {
 export function resolveHref(ctx: RenderContext, href: string, component: string): string {
   if (/^(https?:|mailto:|#)/.test(href)) return href;
   if (href.startsWith("entity:")) {
-    const e = ctx.source.catalog.entities.get(href.slice(7));
-    if (!e) throw new ContentError(ctx.doc.file, `<${component}> links to unknown entity "${href.slice(7)}"`);
-    return e.url;
+    // entity:get-product?field=price#interface keeps the query and hash.
+    const [, id = "", rest = ""] = /^entity:([^?#]+)(.*)$/.exec(href) ?? [];
+    const e = ctx.source.catalog.entities.get(id);
+    if (!e) throw new ContentError(ctx.doc.file, `<${component}> links to unknown entity "${id}"`);
+    return e.url + rest;
   }
   if (href.startsWith("/docs")) {
     const [p = "", hash] = href.slice(5).split("#");

@@ -1,0 +1,236 @@
+id: get-product
+type: endpoint
+name: Get a product
+summary: Returns one product with its localised title, regional price, availability and variants. The most called endpoint in Halden (about 2,000 requests per second at peak).
+owner: Catalog Platform
+lifecycle: production
+lastVerified: 2026-12-02
+purpose: Powers the product detail page. Every field a customer sees on that page comes from this response.
+relations:
+  - { type: partOf, target: storefront-api }
+  - { type: routedThrough, target: edge-gateway, failure: { onFailure: fail, behaviour: "No request reaches Halden; the storefront shows its offline page." } }
+  - { type: servedBy, target: catalog-service, failure: { onFailure: fail, timeoutMs: 300, behaviour: "Returns 503 CATALOG_UNAVAILABLE.", error: catalog-unavailable } }
+  - { type: supports, target: product-discovery }
+interface:
+  protocol: http
+  method: GET
+  path: /v1/products/{productId}
+  operation: halden.catalog.v3.CatalogService/GetProduct
+  auth: session
+  idempotent: true
+  params:
+    - { name: productId, in: path, type: string, required: true, pattern: "^p-\\d{5}$", example: p-48213, description: "Product id. Not a SKU." }
+    - { name: region, in: query, type: enum, values: [EU, UK, NO], default: EU, description: "Pricing and availability region. Defaults to the session's region, then EU." }
+    - { name: Accept-Language, in: header, type: enum, values: [en, de, nb], default: en, description: "Language for the title. Unsupported languages fall back to English." }
+  rules:
+    - { id: R1, at: catalog-service, text: "Only products with status active are visible. Drafts and retired products are reported as not found, never as forbidden, so ids cannot be probed." }
+    - { id: R2, at: catalog-service, text: "If pricing is unavailable the product is still returned, with price null and purchasable false. A product page without a price is better than no product page." }
+    - { id: R3, at: catalog-service, text: "Availability is derived from stock in warehouses serving the region and may lag stock changes by up to 5 seconds." }
+    - { id: R4, at: catalog-service, text: "The title uses the requested language when a translation exists and falls back to English." }
+  pipeline:
+    - { at: edge-gateway, kind: receive, title: "Accept request", template: "GET /v1/products/{productId}?region={region}\nAccept-Language: {Accept-Language}" }
+    - { at: edge-gateway, kind: validate, title: "Validate path and query", detail: "Ids that do not match the pattern are rejected here, before any service is called.", template: "assert productId =~ /^p-\\d{5}$/   // \"{productId}\"\nassert region in [EU, UK, NO]      // \"{region}\"" }
+    - { at: session-store, kind: authenticate, title: "Resolve session", detail: "Anonymous sessions are allowed. The session supplies the default region when none is given.", template: "GET sess:<id from session cookie> → { region: EU, currency: EUR }", scenarios: [hit, miss, localized, pricing-degraded, not-found, catalog-unavailable] }
+    - { at: edge-gateway, kind: transform, title: "Translate to gRPC", detail: "The gateway maps the REST call to the internal Catalog API with a 300 ms deadline and no retry.", template: "halden.catalog.v3.CatalogService/GetProduct\n{ product_id: \"{productId}\", region: \"{region}\", locale: \"{Accept-Language}\" }\ngrpc-timeout: 300m", scenarios: [hit, miss, localized, pricing-degraded, not-found, catalog-unavailable] }
+    - { at: catalog-cache, kind: cache, title: "Read product document", detail: "Fresh entry found. The document holds every locale's title, so one entry serves all languages.", template: "GET product:v3:{productId}   → hit (written 112 s ago, TTL 287 s)", scenarios: [hit, localized, pricing-degraded] }
+    - { at: catalog-cache, kind: cache, title: "Read product document", detail: "No entry (expired or evicted). Concurrent misses for the same key wait for one refill instead of each querying the database.", template: "GET product:v3:{productId}   → miss\nacquire refill lock product:v3:{productId}", scenarios: [miss, not-found, catalog-unavailable] }
+    - { at: catalog-db, kind: fetch, title: "Load from the catalog database", detail: "One query on a read replica. Draft and retired products are filtered here (R1).", template: "SELECT p.*, t.locale, t.title, v.sku, v.label, m.path\nFROM products p\nLEFT JOIN product_translations t ON t.product_id = p.id\nLEFT JOIN product_variants v ON v.product_id = p.id\nLEFT JOIN product_media m ON m.product_id = p.id\nWHERE p.id = '{productId}' AND p.status = 'active'", scenarios: [miss, not-found, catalog-unavailable], rules: [R1] }
+    - { at: catalog-cache, kind: cache, title: "Store document", detail: "TTL is 300 s with ±10% jitter so entries written together do not expire together (ADR-0007). Not-found results are cached for 30 s.", template: "SET product:v3:{productId} <document> EX 287", scenarios: [miss] }
+    - { at: pricing-service, kind: enrich, title: "Quote regional price", detail: "80 ms deadline, no retry. Rules are cached in process for 60 s, so this is CPU-bound.", template: "PriceQuote { product_id: \"{productId}\", region: \"{region}\" }", scenarios: [hit, miss, localized] }
+    - { at: pricing-service, kind: enrich, title: "Quote regional price (fails)", detail: "Pricing did not answer within 80 ms. The catalog service continues without a price (R2).", template: "PriceQuote { product_id: \"{productId}\", region: \"{region}\" }   → DEADLINE_EXCEEDED after 80 ms", scenarios: [pricing-degraded], rules: [R2] }
+    - { at: catalog-service, kind: compute, title: "Assemble response", detail: "Chooses the title for the locale, derives availability from cached stock, and sets purchasable.", template: "title       = translation[{Accept-Language}] ?? default_title\navailability = bucket(sum(stock[region={region}]))\npurchasable = price != null && availability != out_of_stock", rules: [R2, R3, R4], scenarios: [hit, miss, localized, pricing-degraded] }
+    - { at: edge-gateway, kind: respond, title: "Respond", detail: "Prices vary by session, so responses are never cached by browsers or CDNs.", template: "200 OK\nCache-Control: private, max-age=0\nContent-Language: {Accept-Language}", scenarios: [hit, miss, localized, pricing-degraded] }
+  response:
+    fields:
+      - name: id
+        type: string
+        description: Product id, as requested.
+        lineage:
+          - { at: catalog-service, field: Product.id, op: copy }
+          - { at: catalog-cache, field: "doc.id", op: cache }
+          - { at: products, field: id, op: source }
+      - name: title
+        type: string
+        description: Title in the requested language, or English.
+        lineage:
+          - { at: catalog-service, field: Product.title, op: transform, code: "translation[locale]?.title ?? default_title", note: "Rule R4. The cached document holds all locales; selection happens per request." }
+          - { at: catalog-cache, field: "doc.titles[locale]", op: cache, note: "Up to 300 s old. Title edits appear after the entry expires." }
+          - { at: product-translations, field: title, op: source, note: "One row per locale." }
+          - { at: products, field: default_title, op: source, note: "Fallback when no translation exists." }
+      - name: brand
+        type: string
+        description: Display brand.
+        lineage:
+          - { at: catalog-service, field: Product.brand, op: copy }
+          - { at: catalog-cache, field: doc.brand, op: cache }
+          - { at: products, field: brand_name, op: source }
+      - name: price
+        type: object
+        nullable: true
+        nullWhen: Pricing did not answer within 80 ms, or the product has no price rule for the region (rule R2).
+        description: Regional price including any active promotion.
+        fields:
+          - name: amountMinor
+            type: integer
+            description: Price to pay, in minor units (cents, pence, øre).
+            lineage:
+              - { at: catalog-service, field: PriceQuote.amount_minor, op: copy, note: "Never cached with the product document; quoted on every request." }
+              - { at: pricing-service, field: PriceQuote.amount_minor, op: compute, code: "round_half_even(base_amount_minor × (1 − percent_off / 100))", note: "Rules are held in process for up to 60 s." }
+              - { at: price-rules, field: base_amount_minor, op: source }
+              - { at: promotions, field: percent_off, op: join, note: "Only the promotion active at request time, if any." }
+          - name: compareAtMinor
+            type: integer
+            nullable: true
+            nullWhen: No promotion is active.
+            description: Price before the promotion, shown struck through.
+            lineage:
+              - { at: catalog-service, field: PriceQuote.compare_at_minor, op: copy }
+              - { at: pricing-service, field: PriceQuote.compare_at_minor, op: compute, code: "promotion ? base_amount_minor : null" }
+              - { at: price-rules, field: base_amount_minor, op: source }
+          - name: currency
+            type: string
+            description: ISO 4217 code for the region.
+            lineage:
+              - { at: catalog-service, field: PriceQuote.currency, op: copy }
+              - { at: pricing-service, field: PriceQuote.currency, op: copy }
+              - { at: price-rules, field: currency, op: source }
+      - name: availability
+        type: "enum (in_stock | low_stock | out_of_stock)"
+        description: Coarse stock signal for the region.
+        lineage:
+          - { at: catalog-service, field: Product.availability, op: compute, code: "0 → out_of_stock · 1–9 → low_stock · ≥10 → in_stock", note: "Rule R3. Summed over warehouses serving the region." }
+          - { at: catalog-cache, field: "doc.stock[region]", op: cache, note: "Patched in place when stock changes, without waiting for expiry." }
+          - { at: inventory-updates, field: StockChanged.available, op: read, note: "Consumed with a typical lag under 1 s, up to 5 s." }
+          - { at: inventory-service, field: StockChanged.available, op: copy, note: "Published after every committed stock change." }
+          - { at: stock-levels, field: available, op: source, note: "Generated column: on_hand − reserved." }
+      - name: purchasable
+        type: boolean
+        description: Whether the add-to-cart button is enabled.
+        lineage:
+          - { at: catalog-service, field: Product.purchasable, op: compute, code: "price != null && availability != out_of_stock", note: "Rule R2. Not stored anywhere." }
+      - name: variants
+        type: "object[]"
+        description: Purchasable variants in display order.
+        fields:
+          - name: sku
+            type: string
+            description: Stock keeping unit. Use this in cart requests.
+            lineage:
+              - { at: catalog-service, field: Variant.sku, op: copy }
+              - { at: catalog-cache, field: "doc.variants[].sku", op: cache }
+              - { at: product-variants, field: sku, op: source }
+          - name: label
+            type: string
+            description: Customer-facing label such as "M · Navy".
+            lineage:
+              - { at: catalog-service, field: Variant.label, op: copy }
+              - { at: catalog-cache, field: "doc.variants[].label", op: cache }
+              - { at: product-variants, field: label, op: source }
+      - name: images
+        type: "string[]"
+        description: Absolute image URLs.
+        lineage:
+          - { at: catalog-service, field: Product.images, op: transform, code: "IMAGE_BASE_URL + path", note: "IMAGE_BASE_URL is per environment." }
+          - { at: catalog-cache, field: "doc.media[].path", op: cache }
+          - { at: product-media, field: path, op: source }
+      - name: updatedAt
+        type: "string (RFC 3339)"
+        description: Last change to the product or its variants. Not affected by price or stock changes.
+        lineage:
+          - { at: catalog-service, field: Product.updated_at, op: copy }
+          - { at: catalog-cache, field: doc.updated_at, op: cache }
+          - { at: products, field: updated_at, op: source }
+  scenarios:
+    - id: hit
+      label: Cache hit
+      when: The product document is fresh in the catalog cache. About 97% of requests.
+      params: { productId: p-48213, region: EU, Accept-Language: en }
+      status: 200
+      latencyMs: 13
+      response:
+        id: p-48213
+        title: Fjell rain jacket, waterproof
+        brand: Example Outfitters
+        price: { amountMinor: 14900, compareAtMinor: 18900, currency: EUR }
+        availability: low_stock
+        purchasable: true
+        variants: [{ sku: FJ-RJ-S-NVY, label: "S · Navy" }, { sku: FJ-RJ-M-NVY, label: "M · Navy" }, { sku: FJ-RJ-L-NVY, label: "L · Navy" }]
+        images: ["https://img.halden.example/p/48213/front.jpg", "https://img.halden.example/p/48213/back.jpg"]
+        updatedAt: "2026-12-01T09:14:22Z"
+    - id: miss
+      label: Cache miss
+      when: The entry expired or was evicted. The document is rebuilt from the catalog database and stored again.
+      params: { productId: p-48213, region: EU, Accept-Language: en }
+      status: 200
+      latencyMs: 31
+      response:
+        id: p-48213
+        title: Fjell rain jacket, waterproof
+        brand: Example Outfitters
+        price: { amountMinor: 14900, compareAtMinor: 18900, currency: EUR }
+        availability: low_stock
+        purchasable: true
+        variants: [{ sku: FJ-RJ-S-NVY, label: "S · Navy" }, { sku: FJ-RJ-M-NVY, label: "M · Navy" }, { sku: FJ-RJ-L-NVY, label: "L · Navy" }]
+        images: ["https://img.halden.example/p/48213/front.jpg", "https://img.halden.example/p/48213/back.jpg"]
+        updatedAt: "2026-12-01T09:14:22Z"
+    - id: localized
+      label: German, UK pricing
+      when: A German-language request for the UK region. Same cache entry, different title and price.
+      params: { productId: p-48213, region: UK, Accept-Language: de }
+      status: 200
+      latencyMs: 14
+      response:
+        id: p-48213
+        title: Fjell Regenjacke, wasserdicht
+        brand: Example Outfitters
+        price: { amountMinor: 12900, compareAtMinor: null, currency: GBP }
+        availability: in_stock
+        purchasable: true
+        variants: [{ sku: FJ-RJ-S-NVY, label: "S · Navy" }, { sku: FJ-RJ-M-NVY, label: "M · Navy" }, { sku: FJ-RJ-L-NVY, label: "L · Navy" }]
+        images: ["https://img.halden.example/p/48213/front.jpg", "https://img.halden.example/p/48213/back.jpg"]
+        updatedAt: "2026-12-01T09:14:22Z"
+    - id: pricing-degraded
+      label: Pricing unavailable
+      when: The pricing service does not answer within 80 ms. The product is still served, without a price.
+      params: { productId: p-48213, region: EU, Accept-Language: en }
+      status: 200
+      latencyMs: 94
+      note: Latency includes the full 80 ms pricing deadline.
+      response:
+        id: p-48213
+        title: Fjell rain jacket, waterproof
+        brand: Example Outfitters
+        price: null
+        availability: low_stock
+        purchasable: false
+        variants: [{ sku: FJ-RJ-S-NVY, label: "S · Navy" }, { sku: FJ-RJ-M-NVY, label: "M · Navy" }, { sku: FJ-RJ-L-NVY, label: "L · Navy" }]
+        images: ["https://img.halden.example/p/48213/front.jpg", "https://img.halden.example/p/48213/back.jpg"]
+        updatedAt: "2026-12-01T09:14:22Z"
+    - id: not-found
+      label: Retired product
+      when: The id is valid but the product is retired. The negative result is cached for 30 s.
+      params: { productId: p-00000, region: EU, Accept-Language: en }
+      status: 404
+      error: product-not-found
+      latencyMs: 22
+    - id: invalid-id
+      label: Malformed id
+      when: The client passes a SKU instead of a product id. Rejected at the edge.
+      params: { productId: FJ-RJ-M-NVY, region: EU, Accept-Language: en }
+      status: 400
+      error: invalid-product-id
+      latencyMs: 3
+      invalidParams: true
+    - id: catalog-unavailable
+      label: Database saturated
+      when: The entry is missing and the catalog database cannot take another connection, as during a cache stampede.
+      params: { productId: p-48213, region: EU, Accept-Language: en }
+      status: 503
+      error: catalog-unavailable
+      latencyMs: 300
+      note: The gateway's 300 ms deadline expires first.
+  errors: [invalid-product-id, product-not-found, catalog-unavailable, rate-limited]
+signals:
+  - { id: get-product-latency, kind: metric, title: "GetProduct latency by outcome", description: "p50 and p99 split by cache hit and miss. The miss line is the early warning for a stampede.", query: "histogram_quantile(0.99, sum by (le, cache) (rate(catalog_get_product_seconds_bucket[5m])))", language: PromQL }
+  - { id: get-product-errors, kind: logs, title: "Failed product reads", description: "Errors for one product id; add requestId from the error body to follow a single request.", query: '{service="catalog-service", rpc="GetProduct"} | json | level="error" | product_id="p-48213"', language: LogQL, diagnoses: [catalog-unavailable, product-not-found] }
+  - { id: get-product-trace, kind: trace, title: "Slow product reads", description: "Traces above 100 ms; the span tree shows whether time went to the cache, the database or pricing.", query: '{ resource.service.name = "edge-gateway" && name = "GET /v1/products/{productId}" && duration > 100ms }', language: TraceQL }

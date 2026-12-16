@@ -3,9 +3,15 @@ type: cache
 name: Catalog Cache
 summary: Shared in-memory cache of product documents in front of the catalog database. Absorbs about 97% of product reads.
 owner: Catalog Platform
+lastVerified: 2026-12-02
+purpose: Lets the catalog database be sized for a few percent of product reads instead of all of them.
 lifecycle: production
 tags: [read-through]
 fields: { engine: "Redis-compatible, 3 shards", ttl: "300 s ± 10% jitter", keyPattern: "product:v3:{productId}", eviction: "allkeys-LRU" }
 relations:
   - { type: partOf, target: halden-commerce }
-  - { type: caches, target: catalog-db, note: "Product documents assembled from catalog-db rows." }
+  - { type: caches, target: catalog-db, note: "Product documents assembled from catalog-db rows.", failure: { onFailure: ignore, behaviour: "Existing entries keep serving until they expire; refills fail at the catalog service." } }
+signals:
+  - { id: catalog-cache-hit-ratio, kind: metric, title: "Hit ratio", query: "sum(rate(catalog_cache_hits_total[1m])) / sum(rate(catalog_cache_requests_total[1m]))", language: PromQL, description: "Normally 96–98%. A sudden drop with a refill spike is a synchronized expiry." }
+  - { id: catalog-cache-hit-ratio-low, kind: alert, title: "Catalog cache hit ratio below 90%", severity: page, condition: "hit ratio < 90% for 2 minutes", runbook: doc:operations/runbooks/catalog-cache-stampede, diagnoses: [catalog-unavailable] }
+  - { id: catalog-cache-memory-high, kind: alert, title: "Cache memory above 85%", severity: ticket, condition: "used_memory / maxmemory > 0.85 for 30 minutes", description: "Evictions will start lowering the hit ratio." }

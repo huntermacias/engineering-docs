@@ -1,6 +1,7 @@
 import type { Source } from "../content/source";
 import type { NavNode } from "../content/nav";
 import type { SearchRecord } from "./tokenize";
+import { walkFields } from "../content/graph";
 
 const MAX_TEXT = 1200;
 
@@ -59,10 +60,62 @@ export function buildSearchRecords(source: Source): SearchRecord[] {
       url: e.url,
       location: `Catalog › ${e.typeConfig.plural}`,
       badge: e.typeConfig.label,
-      ident: e.id,
-      keywords: [e.id, ...e.tags, e.owner ?? "", fieldText].join(" "),
+      ident: e.error?.code ?? e.id,
+      keywords: [e.id, e.error?.code ?? "", e.interface ? `${e.interface.method} ${e.interface.path}` : "", ...e.tags, e.owner ?? "", fieldText].join(" "),
       text: e.summary,
     });
+  }
+
+  // Facts inside entities: the things engineers actually paste into search.
+  const fact = (r: Omit<SearchRecord, "type">) => records.push({ ...r, type: "fact", text: r.text.slice(0, MAX_TEXT) });
+  for (const e of source.catalog.entities.values()) {
+    const where = e.interface ? `${e.interface.method} ${e.interface.path}` : e.name;
+    const api = e.interface;
+    if (api) {
+      for (const { path, field } of walkFields(api.response.fields)) {
+        const origin = field.lineage.find((h) => h.op === "source");
+        fact({
+          id: `${e.url}?field=${path}`,
+          title: path,
+          url: `${e.url}?field=${encodeURIComponent(path)}#interface`,
+          location: `${where} › response`,
+          badge: "Field",
+          ident: path,
+          keywords: [field.name, origin ? `${origin.at} ${origin.field ?? ""}` : ""].join(" "),
+          text: [field.description, origin ? `Originates in ${origin.at}${origin.field ? `.${origin.field}` : ""}.` : ""].join(" "),
+        });
+      }
+      for (const p of api.params) {
+        fact({ id: `${e.url}#param-${p.name}`, title: p.name, url: `${e.url}#interface`, location: `${where} › ${p.in} parameter`, badge: "Parameter", ident: p.name, text: p.description });
+      }
+      for (const sc of api.scenarios) {
+        fact({ id: `${e.url}?scenario=${sc.id}`, title: sc.label, url: `${e.url}?scenario=${sc.id}#interface`, location: `${where} › scenario`, badge: "Scenario", ident: sc.id, keywords: sc.error ?? "", text: sc.when });
+      }
+      for (const r of api.rules) {
+        fact({ id: `${e.url}#rule-${r.id}`, title: `${r.id} ${r.text}`, url: `${e.url}#interface`, location: `${where} › business rule`, badge: "Rule", ident: r.id, text: r.text });
+      }
+    }
+    for (const c of e.columns ?? []) {
+      fact({ id: `${e.url}#col-${c.name}`, title: `${e.name}.${c.name}`, url: `${e.url}#data`, location: `${e.name} › column`, badge: "Column", ident: c.name, keywords: c.type, text: c.description });
+    }
+    for (const sig of e.signals ?? []) {
+      fact({
+        id: `${e.url}#signal-${sig.id}`,
+        title: sig.title,
+        url: `${e.url}#operate`,
+        location: `${e.name} › ${sig.kind}`,
+        badge: sig.kind === "alert" ? "Alert" : sig.kind[0]!.toUpperCase() + sig.kind.slice(1),
+        ident: sig.id,
+        keywords: [sig.query ?? "", sig.where ?? ""].join(" "),
+        text: [sig.description, sig.condition ?? ""].join(" "),
+      });
+    }
+    for (const c of e.develop?.config ?? []) {
+      fact({ id: `${e.url}#config-${c.key}`, title: c.key, url: `${e.url}#develop`, location: `${e.name} › configuration`, badge: "Config", ident: c.key, text: c.description });
+    }
+    for (const t of e.verification?.tests ?? []) {
+      fact({ id: `${e.url}#test-${t.id}`, title: t.name, url: `${e.url}#verify`, location: `${e.name} › ${t.kind} test`, badge: "Test", ident: t.id, keywords: t.location ?? "", text: t.note ?? "" });
+    }
   }
 
   for (const t of source.glossary) {

@@ -130,7 +130,7 @@ function RelatedPanel({ doc, source }: { doc: DocRecord; source: Source }) {
   const docs = [...related, ...backlinks];
   if (!entities.length && !docs.length) return null;
   return (
-    <section aria-labelledby="related-heading" className="mt-14 grid gap-8 border-t border-line pt-8 sm:grid-cols-2">
+    <section aria-labelledby="related-heading" className="mt-14 grid grid-cols-[minmax(0,1fr)] gap-8 border-t border-line pt-8 sm:grid-cols-2">
       <h2 id="related-heading" className="sr-only">
         Related
       </h2>

@@ -1,0 +1,63 @@
+# Strata product direction
+
+Status: working draft · 2026-12-16
+
+## The problem
+
+An engineer joining an organisation spends days assembling a model of the system from repositories, wiki pages, chat threads, dashboards and people. Documentation sites make this slightly easier to read, but they do not change its shape: knowledge is still prose, written once, linked by hand, and wrong by the time anyone needs it.
+
+The questions people actually arrive with are specific and connected:
+
+- *Where does this field in the response come from?* A trace through services, caches and tables.
+- *What breaks if this dependency fails?* A walk over the dependency graph that respects how each call was designed to fail.
+- *Why is checkout returning this error?* The error's meaning, where it is raised, the alert that fires, the runbook, the tests that cover it.
+- *How mature is this service, and why do we think so?* Scores with evidence, and how they moved.
+- *What here is out of date?* Something the system can compute, not something a person must remember to check.
+
+A page cannot answer these. A model can.
+
+## The idea
+
+Strata keeps engineering knowledge as a **typed, connected model** and renders **views over it**. Prose stays where prose is best (decisions, explanations, runbooks), and is attached to the model, not separate from it.
+
+Three layers:
+
+1. **Entities and relations** (the catalog). Services, endpoints, tables, errors, capabilities, caches, topics, third parties. Relations are typed and carry *failure behaviour*: timeouts, retries, and what the caller does when the callee fails (`fail`, `fallback`, `degrade`, `isolate`, `queue`, `ignore`).
+2. **Facets.** Structured knowledge the framework understands, attachable to any entity: an *interface* (parameters, business rules, the request pipeline, the response field tree with lineage, scenarios, errors), *columns*, *signals* (dashboards, logs, traces, alerts with runbooks), an *error* definition, *develop* (run/test/debug/config per environment), *verification* (tests with what they cover, test data, known gaps, release checks) and an *assessment* (criteria scores with evidence and history).
+3. **The knowledge graph.** Built at compile time from the above. It resolves every reference, propagates failure impact, indexes lineage in reverse (which responses does this column feed?), joins tests to the scenarios they cover, and computes knowledge gaps with the exact file and line to fix.
+
+Everything renders statically. There is no server to run and nothing to keep in sync: the build fails if a reference is wrong.
+
+## Views, not pages
+
+| Question | View | Built from |
+| --- | --- | --- |
+| What is this thing? | **Dossier**: one page per entity, organised as lenses (Overview, Interface, Data, Dependencies, If it fails, Operate, Develop, Verify, Maturity) that appear only when there is something to say | All facets plus graph |
+| How does this request work? | **Workbench**: compose a request, choose a situation, follow it through the pipeline with your values filled in, click any response field to trace it to its source | Interface facet, lineage, scenarios, tests |
+| What breaks if X fails? | **Impact explorer**: fail any component and see endpoints and capabilities go down, degrade, delay or stay contained, each with its reason, path, errors, alerts and runbooks | Relations with failure behaviour |
+| How is the system layered? | **Atlas**: capabilities down to tables; hovering any component lights the column of the system it connects to | Relations and lineage |
+| What needs attention? | **Knowledge health**: computed gaps (stale verification, untraced fields, untested scenarios, alerts without runbooks, missing failure behaviour) with the file, line and fix snippet | Graph rules |
+| Where is the thing I half-remember? | **Search** over documents, entities, response fields, columns, error codes, alerts, config keys, scenarios and tests | Everything |
+
+The home page starts from questions rather than a table of contents, because that is how people arrive.
+
+## Design principles
+
+- **Connections are the product.** A chip for any entity previews it on hover and goes to its dossier. A field goes to its trace. An error goes to where it surfaces. Nothing is a dead end.
+- **Computed, not asserted.** Figures on the page (coverage, verification age, impact) are derived from the model on every build. Nothing is typed in by hand to look good.
+- **Show what is unknown.** Where behaviour was never recorded, impact assumes the worst and says so. Where a field has no lineage, the dossier says so and the health view lists it.
+- **Density without clutter.** Ledger rows, hairline rules, monospace for identifiers, numbered lenses. No dashboards of cards, no decorative charts, no badges for their own sake.
+- **Every fact has an edit link.** Each entity records the line of each key, so “Edit” opens the exact line in the repository.
+- **Portable and verifiable.** YAML and MDX in git, validated by schemas, readable without Strata.
+
+## Authoring
+
+Knowledge is maintained where engineers already work: in the repository, reviewed in pull requests. The build tells you what is wrong and where. The health view turns gaps into small, specific tasks (“add a runbook to this alert”, “trace this field”), each with a snippet to paste. Verification is a field (`lastVerified`) with a policy, not a ritual.
+
+## What comes next
+
+- **Studio**: a local editing surface that writes the same YAML (create an endpoint from a request, attach a table to a field, record a decision from a dependency change) and shows the graph checks live.
+- **Importers**: OpenAPI and database schemas into interface and column facets; alert rules into signals; test reports into verification status. The model stays the source of truth; imports propose changes.
+- **Change over time**: assessment history is in place; extend it to dependency and interface diffs between releases.
+- **Cross-entity comparison**: put two services or two scenarios side by side.
+- **Executable explanations**: the simulation engine already runs in a worker; connect it to failure behaviour so “If it fails” can be played, not just read.

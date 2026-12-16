@@ -5,7 +5,7 @@ description: Write events to an outbox table in the order transaction, and relay
 kind: decision
 owner: Checkout
 lastVerified: 2026-05-02
-entities: [checkout-service, order-events, orders-db]
+entities: [checkout-service, order-events, orders-db, outbox, place-order]
 related: [architecture/request-lifecycle]
 decision:
   status: accepted

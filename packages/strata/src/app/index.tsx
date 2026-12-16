@@ -5,7 +5,10 @@ import { toPublicConfig, type StrataProject } from "../config";
 import { getSource, type Source } from "../content/source";
 import { buildSearchRecords } from "../search/build";
 import { SearchProvider } from "../search/dialog";
-import { CatalogIndexPage, CatalogTypePage, EntityPage } from "./catalog/pages";
+import { CatalogIndexPage, CatalogTypePage } from "./catalog/pages";
+import { Dossier } from "./entity/dossier";
+import { HealthPage } from "./health/health-page";
+import { ImpactPage } from "./impact/impact-page";
 import { DocPage } from "./docs/doc-page";
 import { GlossaryPage } from "./glossary";
 import { HomePage } from "./home/home-page";
@@ -21,7 +24,9 @@ type Route =
   | { kind: "catalog" }
   | { kind: "catalog-type"; type: string }
   | { kind: "entity"; type: string; id: string }
-  | { kind: "glossary" };
+  | { kind: "glossary" }
+  | { kind: "impact" }
+  | { kind: "health" };
 
 function routeFor(path: string[]): Route | null {
   const [head, ...rest] = path;
@@ -33,6 +38,8 @@ function routeFor(path: string[]): Route | null {
     if (rest.length === 2) return { kind: "entity", type: rest[0]!, id: rest[1]! };
   }
   if (head === "glossary" && rest.length === 0) return { kind: "glossary" };
+  if (head === "impact" && rest.length === 0) return { kind: "impact" };
+  if (head === "health" && rest.length === 0) return { kind: "health" };
   return null;
 }
 
@@ -47,6 +54,7 @@ function allPaths(source: Source): string[][] {
     for (const e of source.catalog.entities.values()) paths.push(["catalog", e.type, e.id]);
   }
   if (features.glossary && source.glossary.length) paths.push(["glossary"]);
+  if (features.catalog && source.catalog.entities.size) paths.push(["impact"], ["health"]);
   return paths;
 }
 
@@ -60,7 +68,11 @@ export function createSite(project: StrataProject) {
 
   function sections(source: Source) {
     const s = [{ label: "Docs", href: "/docs/", match: "/docs" }];
-    if (project.config.features.catalog && source.catalog.entities.size) s.push({ label: "Catalog", href: "/catalog/", match: "/catalog" });
+    if (project.config.features.catalog && source.catalog.entities.size) {
+      s.push({ label: "Catalog", href: "/catalog/", match: "/catalog" });
+      s.push({ label: "Impact", href: "/impact/", match: "/impact" });
+      s.push({ label: "Health", href: "/health/", match: "/health" });
+    }
     if (project.config.features.glossary && source.glossary.length) s.push({ label: "Glossary", href: "/glossary/", match: "/glossary" });
     return s;
   }
@@ -118,10 +130,14 @@ export function createSite(project: StrataProject) {
       case "entity": {
         const entity = source.catalog.entities.get(route.id);
         if (!entity || entity.type !== route.type) notFound();
-        return <EntityPage source={source} entity={entity} />;
+        return <Dossier source={source} entity={entity} />;
       }
       case "glossary":
         return <GlossaryPage source={source} />;
+      case "impact":
+        return <ImpactPage source={source} />;
+      case "health":
+        return <HealthPage source={source} />;
     }
   }
 
@@ -147,6 +163,8 @@ export function createSite(project: StrataProject) {
     } else if (route?.kind === "catalog") title = "Catalog";
     else if (route?.kind === "catalog-type") title = source.catalog.types.find((t) => t.id === route.type)?.plural;
     else if (route?.kind === "glossary") title = "Glossary";
+    else if (route?.kind === "impact") title = "Impact";
+    else if (route?.kind === "health") title = "Knowledge health";
     return { title: title ? `${title} · ${site}` : site, description };
   }
 

@@ -7,4 +7,4 @@ lifecycle: production
 fields: { platform: Browser }
 relations:
   - { type: partOf, target: halden-commerce }
-  - { type: calls, target: edge-gateway, label: HTTPS }
+  - { type: calls, target: edge-gateway, label: HTTPS, failure: { onFailure: fail, behaviour: "Shows the static offline page served from the CDN." } }

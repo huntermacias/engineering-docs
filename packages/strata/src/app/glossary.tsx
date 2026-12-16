@@ -25,7 +25,7 @@ export function GlossaryPage({ source }: { source: Source }) {
           <h2 className="mb-2 font-mono text-xs text-subtle">{letter}</h2>
           <dl className="divide-y divide-[var(--border)] border-y border-line">
             {terms.map((t) => (
-              <div key={t.id} id={t.id} className="grid scroll-mt-24 gap-1 py-4 target:bg-accent-soft sm:grid-cols-[12rem_1fr] sm:gap-6">
+              <div key={t.id} id={t.id} className="grid grid-cols-[minmax(0,1fr)] scroll-mt-24 gap-1 py-4 target:bg-accent-soft sm:grid-cols-[12rem_1fr] sm:gap-6">
                 <dt className="text-[0.9375rem] font-medium text-fg">
                   {t.term}
                   {t.aliases.length > 0 && <span className="block text-xs font-normal text-subtle">{t.aliases.join(", ")}</span>}

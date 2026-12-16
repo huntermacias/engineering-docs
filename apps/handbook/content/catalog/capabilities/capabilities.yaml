@@ -1,0 +1,34 @@
+- id: product-discovery
+  type: capability
+  name: Product discovery
+  summary: Customers find products and see accurate titles, prices and availability in their language and region.
+  owner: Catalog Platform
+  lifecycle: production
+  purpose: The first step of every purchase. If product pages are slow or wrong, nothing downstream matters.
+  relations:
+    - { type: partOf, target: halden-commerce }
+- id: cart-management
+  type: capability
+  name: Cart management
+  summary: Customers add, change and remove items and keep their cart across visits for seven days.
+  owner: Checkout
+  lifecycle: production
+  relations:
+    - { type: partOf, target: halden-commerce }
+- id: checkout
+  type: capability
+  name: Checkout
+  summary: Customers place an order and pay exactly once, even when they retry or the network fails.
+  owner: Checkout
+  lifecycle: production
+  purpose: Where revenue happens. Correctness (never charging twice, never selling stock that does not exist) outranks latency.
+  relations:
+    - { type: partOf, target: halden-commerce }
+- id: order-fulfilment
+  type: capability
+  name: Order fulfilment
+  summary: Placed orders get a shipping label, a confirmation email and status updates.
+  owner: Fulfilment
+  lifecycle: production
+  relations:
+    - { type: partOf, target: halden-commerce }

@@ -1,7 +1,7 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Box, CornerDownLeft, FileText, Hash, Search as SearchIcon, BookA, FlaskConical } from "lucide-react";
+import { Box, Braces, CornerDownLeft, FileText, Hash, Search as SearchIcon, BookA, FlaskConical } from "lucide-react";
 import type MiniSearchType from "minisearch";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -55,6 +55,7 @@ const filters: { id: "all" | SearchRecordType | "docs"; label: string }[] = [
   { id: "all", label: "All" },
   { id: "docs", label: "Docs" },
   { id: "entity", label: "Catalog" },
+  { id: "fact", label: "Fields & signals" },
   { id: "term", label: "Glossary" },
 ];
 
@@ -64,6 +65,7 @@ const typeIcon: Record<SearchRecordType, typeof FileText> = {
   entity: Box,
   term: BookA,
   simulation: FlaskConical,
+  fact: Braces,
 };
 
 function snippet(text: string, terms: string[], max = 150): ReactNode {
@@ -166,7 +168,9 @@ function SearchPanel({ basePath, initial, onClose }: { basePath: string; initial
     const ranked = hits.map((h) => {
       const r = h as unknown as SearchRecord;
       const exact = r.ident?.toLowerCase() === q || r.title.toLowerCase() === q;
-      return { ...r, score: exact ? h.score * 4 + 1000 : h.score, terms: h.terms };
+      // Facts (fields, scenarios, alerts) are precise but narrow: let the entity or document that owns them lead.
+      const weight = r.type === "fact" && !exact ? 0.55 : 1;
+      return { ...r, score: exact ? h.score * 4 + 1000 : h.score * weight, terms: h.terms };
     });
     ranked.sort((a, b) => b.score - a.score);
     return ranked.slice(0, 40);
@@ -209,7 +213,7 @@ function SearchPanel({ basePath, initial, onClose }: { basePath: string; initial
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search docs, services, endpoints, terms…"
+          placeholder="Search docs, services, fields, errors, alerts…"
           aria-label="Search"
           aria-controls="search-results"
           aria-activedescendant={results[active] ? `search-result-${active}` : undefined}
@@ -246,7 +250,7 @@ function SearchPanel({ basePath, initial, onClose }: { basePath: string; initial
         )}
         {status === "ready" && !query.trim() && (
           <p className="px-3 py-8 text-center text-[0.8125rem] text-subtle">
-            Search by title, endpoint path, identifier, or keyword.
+            Search by title, endpoint path, response field, error code, alert, config key or table column.
           </p>
         )}
         {status === "ready" && query.trim() && !results.length && (

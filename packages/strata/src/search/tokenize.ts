@@ -32,7 +32,7 @@ export function processTerm(term: string): string | null {
 
 const STOP = new Set(["a", "an", "and", "the", "of", "to", "in", "is", "it", "or", "for", "on", "be", "as", "by", "with", "that", "this"]);
 
-export type SearchRecordType = "doc" | "section" | "entity" | "term" | "simulation";
+export type SearchRecordType = "doc" | "section" | "entity" | "term" | "simulation" | "fact";
 
 export interface SearchRecord {
   id: string;

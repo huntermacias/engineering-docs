@@ -6,6 +6,7 @@ import type { NavNode } from "../../content/nav";
 import { resolveHref, type RenderContext } from "../../components/registry";
 import { cn } from "../../ui/cn";
 import { HomeSearch } from "./home-search";
+import { Atlas as AtlasStrata } from "../atlas/atlas";
 
 function daysAgo(iso: string) {
   const fixed = process.env.STRATA_BUILD_DATE;
@@ -20,37 +21,16 @@ function daysAgo(iso: string) {
 export function homeComponents(ctx: RenderContext): MDXComponents {
   const { source } = ctx;
 
-  const Hero = ({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) => {
-    const docs = source.docs.filter((d) => !d.frontmatter.hidden).length;
-    const entities = source.catalog.entities.size;
-    const decisions = source.docs.filter((d) => d.frontmatter.kind === "decision").length;
-    return (
-      <section className="border-b border-line">
-        <div className="mx-auto grid max-w-[72rem] gap-10 px-4 pb-14 pt-16 md:px-6 md:pt-20 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-16">
-          <div>
-            {eyebrow && <p className="mb-4 text-[0.8125rem] font-medium text-accent-text">{eyebrow}</p>}
-            <h1 className="max-w-[40rem] text-[2.5rem] font-semibold leading-[1.08] tracking-[-0.03em] text-fg md:text-[2.875rem]">{title}</h1>
-            <div className="mt-5 max-w-[38rem] text-[1.0625rem] leading-relaxed text-muted [&_a]:text-fg [&_a]:underline [&_a]:decoration-[var(--border-strong)] [&_a]:underline-offset-4">{children}</div>
-            <HomeSearch className="mt-8 max-w-[34rem]" />
-          </div>
-          <ul className="grid grid-cols-3 content-end gap-px self-end overflow-hidden rounded-lg border border-line bg-[var(--border)] lg:grid-cols-1">
-            {[
-              { label: "Documents", value: docs, href: "/docs/" },
-              { label: "Catalog entities", value: entities, href: "/catalog/" },
-              { label: "Decision records", value: decisions, href: "/docs/" },
-            ].map((s) => (
-              <li key={s.label} className="contents">
-              <Link href={s.href} className="group flex flex-col gap-0.5 bg-bg px-4 py-3 transition-colors hover:bg-inset lg:flex-row lg:items-baseline lg:justify-between">
-                <span className="order-2 text-xs text-subtle lg:order-1 lg:text-[0.8125rem]">{s.label}</span>
-                <span className="order-1 font-mono text-xl tabular-nums text-fg lg:order-2 lg:text-base">{s.value}</span>
-              </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-    );
-  };
+  const Hero = ({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) => (
+    <section className="border-b border-line">
+      <div className="mx-auto max-w-[72rem] px-4 pb-14 pt-16 md:px-6 md:pt-20">
+        {eyebrow && <p className="mb-4 text-[0.8125rem] font-medium text-accent-text">{eyebrow}</p>}
+        <h1 className="max-w-[44rem] text-[2.5rem] font-semibold leading-[1.08] tracking-[-0.03em] text-fg md:text-[2.875rem]">{title}</h1>
+        <div className="mt-5 max-w-[40rem] text-[1.0625rem] leading-relaxed text-muted [&_a]:text-fg [&_a]:underline [&_a]:decoration-[var(--border-strong)] [&_a]:underline-offset-4">{children}</div>
+        <HomeSearch className="mt-8 max-w-[36rem]" />
+      </div>
+    </section>
+  );
 
   const Section = ({ title, description, children, className }: { title?: string; description?: string; children: ReactNode; className?: string }) => (
     <section className={cn("mx-auto max-w-[72rem] px-4 py-12 md:px-6", className)}>
@@ -64,7 +44,7 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
     </section>
   );
 
-  const Paths = ({ children }: { children: ReactNode }) => <ol className="grid gap-px overflow-hidden rounded-lg border border-line bg-[var(--border)] md:grid-cols-2 lg:grid-cols-4">{children}</ol>;
+  const Paths = ({ children }: { children: ReactNode }) => <ol className="grid grid-cols-[minmax(0,1fr)] gap-px overflow-hidden rounded-lg border border-line bg-[var(--border)] md:grid-cols-2 lg:grid-cols-4">{children}</ol>;
 
   const PathStep = ({ href, title, step, children }: { href: string; title: string; step?: string; children?: ReactNode }) => (
     <li className="bg-bg">
@@ -106,7 +86,7 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
       }
     }
     return (
-      <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
         {groups
           .filter((g) => g.items.length)
           .map((g, i) => (
@@ -176,7 +156,7 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
     );
   };
 
-  const Columns = ({ children }: { children: ReactNode }) => <div className="grid gap-10 lg:grid-cols-2">{children}</div>;
+  const Columns = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2">{children}</div>;
   const Column = ({ title, description, children }: { title: string; description?: string; children: ReactNode }) => (
     <div>
       <h2 className="text-[1.125rem] font-semibold tracking-[-0.01em] text-fg">{title}</h2>
@@ -185,5 +165,31 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
     </div>
   );
 
-  return { Hero, Section, Paths, PathStep, SectionIndex, Decisions, Verification, Columns, Column };
+  /**
+   * Questions people actually arrive with, each answered by a live view of the
+   * model rather than a page to read. Grouped by the role that usually asks.
+   */
+  const Questions = ({ children }: { children: ReactNode }) => (
+    <ol className="grid grid-cols-[minmax(0,1fr)] border-t border-line md:grid-cols-2 md:gap-x-10" data-component="questions">
+      {children}
+    </ol>
+  );
+  const Ask = ({ href, role, answer, children }: { href: string; role: string; answer: string; children: ReactNode }) => (
+    <li className="border-b border-line">
+      <Link href={resolveHref(ctx, href, "Ask")} className="group grid grid-cols-[minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 py-3.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+        <span className="font-mono text-2xs uppercase tracking-[0.06em] text-subtle">{role}</span>
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="flex items-baseline gap-1.5 text-[0.9375rem] font-medium leading-snug text-fg [overflow-wrap:anywhere]">
+            <span className="decoration-[var(--border-strong)] underline-offset-4 group-hover:underline">{children}</span>
+            <ArrowRight size={13} className="hidden shrink-0 -translate-x-1 self-center md:block text-subtle opacity-0 transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
+          </span>
+          <span className="text-[0.8125rem] leading-snug text-muted">{answer}</span>
+        </span>
+      </Link>
+    </li>
+  );
+
+  const Atlas = () => <AtlasStrata source={source} />;
+
+  return { Questions, Ask, Atlas, Hero, Section, Paths, PathStep, SectionIndex, Decisions, Verification, Columns, Column };
 }

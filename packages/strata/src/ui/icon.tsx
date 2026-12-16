@@ -1,7 +1,7 @@
 import {
   Activity, AppWindow, BookOpen, Box, Boxes, Braces, Cable, CircleDot, Cloud, Cpu, Database, FileCode2, FileText,
   FlaskConical, GitBranch, Globe, Layers, ListChecks, MessagesSquare, Network, Radio, Scale, Server, ShieldCheck,
-  Siren, SquareStack, Waypoints, Workflow, Zap, type LucideIcon,
+  Siren, SquareStack, Waypoints, Workflow, Zap, Target, Route, Table2, OctagonAlert, Gauge, type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -38,6 +38,11 @@ export const icons: Record<string, LucideIcon> = {
   waypoints: Waypoints,
   workflow: Workflow,
   zap: Zap,
+  target: Target,
+  route: Route,
+  table: Table2,
+  octagon: OctagonAlert,
+  gauge: Gauge,
 };
 
 export function Icon({ name, className, size = 16 }: { name?: string; className?: string; size?: number }) {

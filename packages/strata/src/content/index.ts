@@ -7,3 +7,5 @@ export * from "./mdx";
 export * from "./nav";
 export * from "./source";
 export * from "./structure";
+export * from "./facets";
+export * from "./graph";

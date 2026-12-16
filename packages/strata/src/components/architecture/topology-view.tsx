@@ -90,6 +90,8 @@ type NodeData = {
   label: string;
   kind: string;
   state: "normal" | "selected" | "related" | "dimmed" | "active";
+  /** Failure-impact state painted by the impact explorer. */
+  impact?: ImpactPaint;
   direction: "LR" | "TB";
   collapsedCount?: number;
 };
@@ -125,15 +127,24 @@ function routedPath(points: { x: number; y: number }[], radius = 10): [string, n
   return [d, mid.x, mid.y];
 }
 
+export type ImpactPaint = "down" | "degraded" | "delayed" | "contained";
+
+const impactLabel: Record<ImpactPaint, string> = { down: "Down", degraded: "Degraded", delayed: "Delayed", contained: "Contained" };
+
 /** Highlight request sent by linked components. */
 export interface TopologyHighlight {
   linkId: string;
   nodes: string[];
   edges: [string, string][];
   label?: string;
+  /** Optional per-node impact state; nodes listed here are painted instead of dimmed. */
+  states?: Record<string, ImpactPaint>;
 }
 
+const lastHighlight = new Map<string, TopologyHighlight | null>();
+
 export function emitTopologyHighlight(detail: TopologyHighlight | { linkId: string; clear: true }) {
+  lastHighlight.set(detail.linkId, "clear" in detail ? null : detail);
   window.dispatchEvent(new CustomEvent("strata:topology-highlight", { detail }));
 }
 
@@ -149,6 +160,10 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<Node<NodeData>
         data.state === "related" && "border-line-strong",
         data.state === "normal" && "border-line-strong",
         data.state === "dimmed" && "border-line opacity-35",
+        data.impact === "down" && "!border-danger !opacity-100 bg-[color-mix(in_oklch,var(--danger)_10%,var(--bg-raised))] shadow-[0_0_0_3px_color-mix(in_oklch,var(--danger)_18%,transparent)]",
+        data.impact === "degraded" && "!border-warn !opacity-100 bg-[color-mix(in_oklch,var(--warn)_10%,var(--bg-raised))]",
+        data.impact === "delayed" && "!border-dashed !border-accent !opacity-100",
+        data.impact === "contained" && "!border-line-strong !opacity-100",
       )}
       style={{ width: NODE_W, height: NODE_H }}
     >
@@ -158,7 +173,8 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<Node<NodeData>
       </span>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-[12.5px] font-medium text-fg">{data.label}</span>
-        <span className="block truncate text-[10.5px] text-subtle">
+        <span className={cn("block truncate text-[10.5px] text-subtle", data.impact === "down" && "text-danger", data.impact === "degraded" && "text-warn", data.impact === "delayed" && "text-accent-text")}>
+          {data.impact ? `${impactLabel[data.impact]} · ` : ""}
           {kindLabel[data.kind] ?? data.kind}
           {data.collapsedCount ? ` · ${data.collapsedCount} hidden` : ""}
         </span>
@@ -279,6 +295,8 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
 
   useEffect(() => {
     if (!linkId) return;
+    const pending = lastHighlight.get(linkId);
+    if (pending) setExternal(pending);
     const on = (e: Event) => {
       const d = (e as CustomEvent<TopologyHighlight | { linkId: string; clear: true }>).detail;
       if (d.linkId !== linkId) return;
@@ -346,13 +364,14 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
       .filter((n) => layout.nodes.has(n.id))
       .map((n) => {
         let state: NodeData["state"] = "normal";
-        if (external) state = extNodes.has(n.id) ? "active" : "dimmed";
+        const impact = external?.states?.[n.id];
+        if (external) state = impact ? "normal" : extNodes.has(n.id) ? "active" : "dimmed";
         else if (focus) state = n.id === focus ? "selected" : neighbours?.has(n.id) || reach?.downstream.has(n.id) || reach?.upstream.has(n.id) ? "related" : "dimmed";
         return {
           id: n.id,
           type: "service",
           position: layout.nodes.get(n.id)!,
-          data: { label: n.label, kind: n.kind, state, direction, collapsedCount: counts.get(n.id) },
+          data: { label: n.label, kind: n.kind, state, direction, collapsedCount: counts.get(n.id), impact },
           draggable: false,
           ariaLabel: `${n.label}, ${kindLabel[n.kind] ?? n.kind}`,
         };
@@ -520,7 +539,7 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
             )}
           </div>
           {external?.label && (
-            <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-md border border-line bg-raised px-2.5 py-1 text-xs text-fg shadow-pop">{external.label}</div>
+            <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md border border-line bg-raised px-2.5 py-1 text-xs text-fg shadow-pop">{external.label}</div>
           )}
           {selectedNode && (
             <aside className="absolute right-2 top-2 flex max-h-[calc(100%-1rem)] w-72 flex-col overflow-hidden rounded-lg bg-raised text-[0.8125rem] shadow-overlay" aria-label={`${selectedNode.label} details`}>
