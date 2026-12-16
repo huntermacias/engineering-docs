@@ -1,7 +1,7 @@
 id: catalog-cache
 type: cache
 name: Catalog Cache
-summary: Shared in-memory cache of product documents in front of the catalog database. Absorbs about 95% of product reads.
+summary: Shared in-memory cache of product documents in front of the catalog database. Absorbs about 97% of product reads.
 owner: Catalog Platform
 lifecycle: production
 tags: [read-through]
