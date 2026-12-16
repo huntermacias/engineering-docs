@@ -83,6 +83,8 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
   const SectionIndex = () => {
     const groups: { title: string; items: { title: string; url: string }[] }[] = [];
     let current: (typeof groups)[number] | null = null;
+    // Loose top-level pages (outside any separator) share one "General" group, wherever they appear.
+    let general: (typeof groups)[number] | null = null;
     const pagesOf = (nodes: NavNode[]): { title: string; url: string }[] =>
       nodes.flatMap((n) => (n.type === "page" ? [{ title: n.title, url: n.url }] : n.type === "folder" ? [...(n.index ? [{ title: n.title, url: n.index.url }] : []), ...pagesOf(n.children)] : []));
     for (const node of source.nav) {
@@ -94,8 +96,11 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
         current = null;
       } else if (node.type === "page") {
         if (!current) {
-          current = { title: "General", items: [] };
-          groups.push(current);
+          if (!general) {
+            general = { title: "General", items: [] };
+            groups.push(general);
+          }
+          current = general;
         }
         current.items.push({ title: node.title, url: node.url });
       }
@@ -104,8 +109,8 @@ export function homeComponents(ctx: RenderContext): MDXComponents {
       <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
         {groups
           .filter((g) => g.items.length)
-          .map((g) => (
-            <div key={g.title}>
+          .map((g, i) => (
+            <div key={`${i}:${g.title}`}>
               <h3 className="mb-2.5 text-xs font-medium text-fg">{g.title}</h3>
               <ul className="flex flex-col gap-1.5">
                 {g.items.slice(0, 8).map((i) => (
