@@ -396,14 +396,14 @@ async function MethodSection({ source, e, index }: SectionProps) {
         </div>
       )}
       {x.code.length > 0 && (
-        <div className="mt-8 grid gap-5">
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-5">
           <Eyebrow className="mb-0">Code</Eyebrow>
           {await Promise.all(
             x.code.map(async (c) => (
               <div key={c.label}>
                 <p className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-[0.8125rem] text-fg">
                   {c.label}
-                  {c.file && <code className="font-mono text-2xs text-subtle">{c.file}</code>}
+                  {c.file && <code className="font-mono text-2xs text-subtle [overflow-wrap:anywhere]">{c.file}</code>}
                 </p>
                 <CodeBlock code={c.code.trimEnd()} lang={c.code.trimStart().startsWith("-") || c.code.includes("\n+") ? "diff" : c.language} />
               </div>
@@ -412,7 +412,7 @@ async function MethodSection({ source, e, index }: SectionProps) {
         </div>
       )}
       {x.scripts.length > 0 && (
-        <div className="mt-8 grid gap-5">
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-5">
           <Eyebrow className="mb-0">Scripts in the repository</Eyebrow>
           {await Promise.all(
             x.scripts.map(async (s) => {
@@ -421,7 +421,7 @@ async function MethodSection({ source, e, index }: SectionProps) {
                 <div key={s.path}>
                   <p className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-[0.8125rem] text-fg">
                     {s.label}
-                    <code className="font-mono text-2xs text-subtle">{s.path}</code>
+                    <code className="font-mono text-2xs text-subtle [overflow-wrap:anywhere]">{s.path}</code>
                     <span className="ml-auto">
                       <EditLink source={source} file={s.path} label="Open" />
                     </span>

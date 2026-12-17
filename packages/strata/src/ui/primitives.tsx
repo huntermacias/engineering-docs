@@ -20,7 +20,7 @@ const toneClass: Record<Tone, string> = {
   neutral: "text-muted border-line bg-inset",
   accent: "text-accent-text border-[color-mix(in_oklch,var(--accent-base)_30%,transparent)] bg-accent-soft",
   ok: "text-ok border-[color-mix(in_oklch,var(--ok)_30%,transparent)] bg-[color-mix(in_oklch,var(--ok)_8%,transparent)]",
-  warn: "text-warn border-[color-mix(in_oklch,var(--warn)_35%,transparent)] bg-[color-mix(in_oklch,var(--warn)_9%,transparent)]",
+  warn: "text-[color-mix(in_oklch,var(--warn)_78%,var(--fg))] border-[color-mix(in_oklch,var(--warn)_35%,transparent)] bg-[color-mix(in_oklch,var(--warn)_9%,transparent)]",
   danger: "text-danger border-[color-mix(in_oklch,var(--danger)_30%,transparent)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)]",
 };
 

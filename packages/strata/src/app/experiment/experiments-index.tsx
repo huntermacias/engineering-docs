@@ -123,7 +123,7 @@ export function ExperimentsIndex({ source }: { source: Source }) {
                   </time>
                   {c.kind === "run" ? (
                     <p className="text-muted">
-                      <Link href={`${c.e.url}#run-${c.run.id}`} className="text-fg hover:underline">
+                      <Link href={`${c.e.url}#run-${c.run.id}`} className="text-fg underline decoration-[var(--border-strong)] underline-offset-2 hover:decoration-[var(--fg-muted)]">
                         {c.e.name}
                       </Link>
                       : {c.run.outcome.map((o) => `${o.verdict} ${o.claim.split("#")[1]}`).join(", ")}
@@ -131,7 +131,7 @@ export function ExperimentsIndex({ source }: { source: Source }) {
                     </p>
                   ) : (
                     <p className="text-muted">
-                      <Link href={c.url} className="text-fg hover:underline">
+                      <Link href={c.url} className="text-fg underline decoration-[var(--border-strong)] underline-offset-2 hover:decoration-[var(--fg-muted)]">
                         {c.entity.name} › {c.claim}
                       </Link>{" "}
                       reworded. {c.because}

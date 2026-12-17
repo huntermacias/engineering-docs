@@ -152,8 +152,9 @@ export function LifecycleExplorer({ endpoint, lanes, situations, groups }: Props
           className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors", comparing ? "border-accent bg-accent-soft text-accent-text" : "border-line-strong text-muted hover:bg-hover hover:text-fg")}
         >
           <GitCompareArrows size={13} aria-hidden />
-          {comparing ? "Comparing: pick a second situation" : "Compare two situations"}
+          {comparing ? "Stop comparing" : "Compare two situations"}
         </button>
+        {comparing && <span>Select a situation above to set it as B.</span>}
         {!comparing && (
           <span className="hidden items-center gap-1 sm:inline-flex">
             Step with <Kbd>↑</Kbd>
@@ -235,7 +236,7 @@ function SituationPicker({ situations, groups, aId, bId, onPick }: { situations:
                       <span className="min-w-0 flex-1 truncate">{s.label}</span>
                       {s.predicted && <span className="size-[7px] shrink-0 rounded-full border border-dashed border-warn" title="Contains predicted steps" aria-label="Contains predicted steps" role="img" />}
                       {s.recorded && <span className="size-[7px] shrink-0 rounded-full bg-ok" title="Contains recorded steps" aria-label="Contains recorded steps" role="img" />}
-                      <span className={cn("font-mono text-2xs tabular-nums", statusTone(s.status))}>{s.status}</span>
+                      <span className={cn("font-mono text-2xs tabular-nums", isA || isB ? "text-fg" : statusTone(s.status))}>{s.status}</span>
                       <span className="w-12 text-right font-mono text-2xs tabular-nums text-subtle">{fmtMs(s.totalMs)}</span>
                     </button>
                   </li>
@@ -421,7 +422,7 @@ function Sequence({ lanes, steps, current, onSelect, onKey, listRef, label }: { 
   const laneOf = (k: string) => lanes.find((l) => l.key === k);
   return (
     <div className="rounded-lg border border-line">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 border-b border-line px-3 pb-2 pt-3 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+      <div className="hidden gap-x-4 border-b border-line px-3 pb-2 pt-3 md:grid md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
         <span className="hidden self-end text-2xs text-subtle md:block">Step</span>
         <LaneHeader lanes={lanes} />
       </div>

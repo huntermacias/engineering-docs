@@ -270,7 +270,7 @@ export function VerifySection({ source, entity: e }: DossierContext): Block | nu
                       <span className="capitalize">{t.kind}</span>
                       <span className={cn("capitalize", t.status === "flaky" && "text-warn", t.status === "failing" && "text-danger")}>{t.status}</span>
                       {t.runs && <span>runs {t.runs.replace("-", " ")}</span>}
-                      {t.location && <code className="font-mono">{t.location}</code>}
+                      {t.location && <code className="font-mono [overflow-wrap:anywhere]">{t.location}</code>}
                     </div>
                     <p className="mt-1 pl-3.5 text-xs">
                       <StateLabel state={ev.current ? "verified" : ev.observed ? "observed" : "declared"}>
