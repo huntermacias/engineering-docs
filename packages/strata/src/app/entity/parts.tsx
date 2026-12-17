@@ -28,7 +28,7 @@ export function EditLink({ source, file, line, label = "Edit" }: { source: Sourc
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 text-2xs text-subtle opacity-70 transition-[opacity,color] hover:text-fg hover:opacity-100 focus-visible:opacity-100"
+      className="inline-flex items-center gap-1 text-2xs text-subtle transition-colors hover:text-fg"
       title={`${file}${line ? `:${line}` : ""}`}
     >
       <Pencil size={11} aria-hidden />
@@ -90,7 +90,7 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
 }
 
 const methodTone: Record<string, string> = {
-  GET: "text-[var(--viz-3)]",
+  GET: "text-ok",
   POST: "text-accent-text",
   PUT: "text-warn",
   PATCH: "text-warn",

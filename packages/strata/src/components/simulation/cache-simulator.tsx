@@ -496,7 +496,7 @@ function Explanation({ result, baseline, cursorMs, onSeek }: { result: CacheResu
             {result.logTruncated ? "+" : ""} up to cursor
           </span>
         </h4>
-        <ol className="max-h-48 overflow-y-auto font-mono text-[11px] leading-5" aria-label="Simulation events">
+        <ol tabIndex={0} className="max-h-48 overflow-y-auto font-mono text-[11px] leading-5" aria-label="Simulation events">
           {entries.length === 0 && <li className="font-sans text-xs text-subtle">No notable events yet.</li>}
           {entries.map((e, i) => (
             <li key={i}>

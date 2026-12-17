@@ -140,6 +140,8 @@ export const siteConfigSchema = z.object({
   contentDir: z.string().default("content"),
   /** Repository URL used to build "Edit this page" links. Optional. */
   editUrl: z.string().url().optional(),
+  /** Where the built site is published, used to link from `strata impact` comments. */
+  siteUrl: z.string().url().optional(),
   features: z
     .object({
       catalog: z.boolean().default(true),

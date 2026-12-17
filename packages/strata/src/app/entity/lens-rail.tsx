@@ -49,7 +49,7 @@ export function LensRail({ lenses }: { lenses: Lens[] }) {
                 active === l.id ? "text-fg lg:border-fg" : "text-subtle hover:text-fg lg:border-line",
               )}
             >
-              <span className="font-mono text-2xs tabular-nums opacity-60">{String(i + 1).padStart(2, "0")}</span>
+              <span className="font-mono text-2xs tabular-nums" aria-hidden>{String(i + 1).padStart(2, "0")}</span>
               <span>{l.label}</span>
               {l.meta && <span className="ml-auto hidden font-mono text-2xs tabular-nums text-subtle lg:inline">{l.meta}</span>}
               {!!l.gaps && <span className="size-1.5 self-center rounded-full bg-warn" title={`${l.gaps} knowledge gap${l.gaps > 1 ? "s" : ""}`} role="img" aria-label={`${l.gaps} gaps`} />}

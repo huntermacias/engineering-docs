@@ -65,7 +65,7 @@ export interface Coverage {
 
 export const COVERAGE_LABELS = ["Untested", "Claimed", "Exercised", "Asserted", "Failure injected"] as const;
 
-export type BehaviourState = "assumed" | "unknown" | "designed" | "observed" | "verified";
+export type BehaviourState = "assumed" | "unknown" | "disputed" | "designed" | "observed" | "verified";
 
 export interface BehaviourEvidence {
   state: BehaviourState;
@@ -233,11 +233,18 @@ export function buildKnowledge(catalog: Catalog, graph: Graph, config: SiteConfi
       evidence.push({ kind: "test", label: `${t.name}, ${ev.summary}`, date: t.lastRun?.date, ref: `test:${t.id}` });
     }
     const atts = attestationsFor(source, `failure:${r.target}`);
-    for (const a of atts) evidence.push({ kind: "attestation", label: `${a.method === "incident" ? "Seen in an incident" : a.method === "observation" ? "Observed in production" : a.method === "drill" ? "Drill" : a.method === "review" ? "Reviewed" : "Test"} by ${a.by}${a.caveat ? ` (${a.caveat})` : ""}`, date: a.on, ref: a.record });
+    for (const a of atts) evidence.push({ kind: "attestation", label: `${a.method === "incident" ? "Seen in an incident" : a.method === "observation" ? "Observed in production" : a.method === "drill" ? "Drill" : a.method === "review" ? "Reviewed" : "Test"} by ${a.by}${a.contradicts ? `: behaved differently. ${a.contradicts.observed}` : ""}${a.caveat ? ` (${a.caveat})` : ""}`, date: a.on, ref: a.record });
+    // A contradiction newer than every confirmation means the design is not what runs.
+    const contra = atts.filter((a) => a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0];
+    const lastConfirm = atts.filter((a) => !a.contradicts).map((a) => a.on).sort().at(-1);
+    if (contra && (!lastConfirm || contra.on >= lastConfirm)) {
+      return { state: "disputed", headline: `Designed to ${r.failure.onFailure}, but a ${contra.method} saw it ${contra.contradicts!.onFailure}. Impact analysis predicts what was seen.`, evidence };
+    }
+    const confirming = atts.filter((a) => !a.contradicts);
     const currentTest = (source.verification?.tests ?? []).some((t) => t.injects.includes(r.target) && testEvidence(t, source).current);
-    const drill = atts.some((a) => (a.method === "drill" || a.method === "test") && days(asOf, a.on) <= Math.max(maxAge, 90));
+    const drill = confirming.some((a) => (a.method === "drill" || a.method === "test") && days(asOf, a.on) <= Math.max(maxAge, 90));
     if (currentTest || drill) return { state: "verified", headline: `Designed, and checked on purpose by injecting a real ${name} failure.`, evidence };
-    if (atts.some((a) => a.method === "incident" || a.method === "observation")) return { state: "observed", headline: `Designed, and seen to behave this way in production.`, evidence };
+    if (confirming.some((a) => a.method === "incident" || a.method === "observation")) return { state: "observed", headline: `Designed, and seen to behave this way in production.`, evidence };
     return { state: "designed", headline: "Designed and written down, not yet confirmed by a test, drill or incident.", evidence };
   }
 

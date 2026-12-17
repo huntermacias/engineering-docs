@@ -7,7 +7,8 @@ import { formatDate } from "./parts";
  * The visual vocabulary for provenance and evidence. One shape per state, so
  * a reader learns it once: a filled dot is checked on purpose, a half dot was
  * seen in production, a ring was written down, a dashed ring was assumed, a
- * question mark is a recorded unknown.
+ * question mark is a recorded unknown, an exclamation mark is a design that a
+ * check contradicted.
  */
 
 type AnyState = FactState | BehaviourState;
@@ -20,6 +21,7 @@ const shape: Record<AnyState, { label: string; className: string; glyph?: string
   designed: { label: "Designed", className: "border-muted bg-transparent" },
   assumed: { label: "Assumed", className: "border-dashed border-danger bg-transparent" },
   unknown: { label: "Unknown", className: "border-warn bg-transparent", glyph: "?" },
+  disputed: { label: "Disputed", className: "border-danger bg-transparent text-danger", glyph: "!" },
 };
 
 export function StateDot({ state, className }: { state: AnyState; className?: string }) {

@@ -1,0 +1,53 @@
+# Example workflow: posts the `strata impact` report on every pull request and
+# keeps one comment up to date. Copy to .github/workflows/ to enable it.
+# Nothing leaves the runner except the comment; no Strata service is involved.
+name: Strata impact
+
+on:
+  pull_request:
+    paths: ["apps/handbook/**", "packages/strata/**"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/handbook
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the base ref must be present for `--base`
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Generated files match their sources
+        run: pnpm strata import --check
+
+      - name: Compute impact
+        run: pnpm strata impact --base "origin/${{ github.base_ref }}" --out impact.md
+
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body="$(printf '<!-- strata-impact -->\n'; cat impact.md)"
+          id="$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- strata-impact -->"))][0].id // empty')"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+
+      # Optional: block merging on breaking model changes until someone
+      # acknowledges them (for example with a label that skips this step).
+      # - run: pnpm strata impact --base "origin/${{ github.base_ref }}" --fail-on breaking > /dev/null

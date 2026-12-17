@@ -54,10 +54,15 @@ The home page starts from questions rather than a table of contents, because tha
 
 Knowledge is maintained where engineers already work: in the repository, reviewed in pull requests. The build tells you what is wrong and where. The health view turns gaps into small, specific tasks (“add a runbook to this alert”, “trace this field”), each with a snippet to paste. Verification is a field (`lastVerified`) with a policy, not a ritual.
 
+## How Strata knows
+
+A model is only useful if people can tell how much to trust it. Strata acquires structure from the artifacts engineering already maintains (API specs, migrations, alert rules, test reports, ownership files) into a generated layer that people annotate but never overwrite, and it labels every fact with where it came from: written by a person, derived from an artifact, observed in production, verified on purpose, or unknown. Coverage is measured by evidence (a current run that asserts what makes a situation distinct), not by the existence of a link. Designed failure behaviour, observed behaviour and predicted impact are kept apart, and when a drill contradicts a design the prediction follows what was seen.
+
+The same compiled model answers "what does this change reach?" before a pull request merges: `strata impact` traces a renamed column to the response field, capability, tests and runbooks that depend on it, with no service beyond the repository and CI.
+
 ## What comes next
 
-- **Studio**: a local editing surface that writes the same YAML (create an endpoint from a request, attach a table to a field, record a decision from a dependency change) and shows the graph checks live.
-- **Importers**: OpenAPI and database schemas into interface and column facets; alert rules into signals; test reports into verification status. The model stays the source of truth; imports propose changes.
-- **Change over time**: assessment history is in place; extend it to dependency and interface diffs between releases.
-- **Cross-entity comparison**: put two services or two scenarios side by side.
-- **Executable explanations**: the simulation engine already runs in a worker; connect it to failure behaviour so “If it fails” can be played, not just read.
+- **Impact depth**: timeout budgets along a path (a retry policy that overruns the caller's deadline is exactly the disputed Halden case), partial outages by region or shard, recovery and backlog drain for queued work, conditional dependencies, and impact of changes to business rules and contracts across services.
+- **Studio** as a local review workbench rather than a YAML editor: review an import's changes and drift, annotate a newly imported endpoint, record a drill as an attestation, resolve an orphan, all writing the same files and showing the graph checks live.
+- **Scale**: more importers (GraphQL, protobuf, Terraform, Kubernetes manifests, OpenTelemetry service graphs as observed relations), and federation of several repositories' `graph.json` into one model.
+- **Cross-entity comparison** and **executable explanations**, as before.

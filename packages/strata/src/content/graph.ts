@@ -48,6 +48,8 @@ export interface ImpactNode {
   reason: string;
   /** True when no failure behaviour was recorded and a default was assumed. */
   assumed: boolean;
+  /** Set when a drill, test or incident saw this step behave differently from its design. */
+  disputed?: { designed: string; observed: string; method: string; on: string; by: string; note: string };
 }
 
 export type GapSeverity = "high" | "medium" | "low";
@@ -82,6 +84,8 @@ export interface EvidenceFacts {
 }
 
 export interface Graph {
+  /** Lineage hops that point at a column an import no longer provides. */
+  brokenLineage: { endpoint: Entity; fieldPath: string; hop: LineageHop; source: string }[];
   tests: Map<string, { test: TestDef; owner: Entity }>;
   signals: Map<string, { signal: Signal; owner: Entity }>;
   lineageUsages: Map<string, LineageUsage[]>;
@@ -116,6 +120,7 @@ function daysBetween(a: Date, b: Date) {
   return Math.floor((a.getTime() - b.getTime()) / 86_400_000);
 }
 
+const VERB: Record<string, string> = { fail: "fail", fallback: "fall back", degrade: "degrade", isolate: "isolate the failure", queue: "queue work", ignore: "carry on" };
 const STATE_RANK: Record<ImpactState, number> = { contained: 0, delayed: 1, degraded: 2, down: 3 };
 
 export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig): Graph {
@@ -173,6 +178,7 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
 
   // ── Validation ──────────────────────────────────────────────────────────
   const lineageUsages = new Map<string, LineageUsage[]>();
+  const brokenLineage: Graph["brokenLineage"] = [];
   const addUsage = (key: string, usage: LineageUsage) => {
     const list = lineageUsages.get(key) ?? [];
     list.push(usage);
@@ -249,6 +255,13 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
           const target = entities.get(hop.at);
           if (!target) throw new ContentError(f, `lineage of "${path}" refers to "${hop.at}", which does not exist`);
           if (hop.field && target.columns && !target.columns.some((c) => c.name === hop.field)) {
+            // When the columns come from an import (migrations), a missing column is the
+            // schema moving under the documentation: report it, do not break the build.
+            if ([...target.provenance.derived.keys()].some((k) => k.startsWith("columns["))) {
+              const origin = [...target.provenance.derived.values()][0]!;
+              brokenLineage.push({ endpoint: e, fieldPath: path, hop, source: origin.source });
+              return;
+            }
             throw new ContentError(f, `lineage of "${path}" refers to column "${hop.field}" on ${hop.at}, which has no such column`, `Columns: ${target.columns.map((c) => c.name).join(", ")}`);
           }
           const usage: LineageUsage = { endpoint: e, fieldPath: path, hop, index, depth };
@@ -316,14 +329,18 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         let reason: string;
         let assumed = false;
         const dep = entities.get(dependent)!;
+        let contra: (typeof dep.attestations)[number] | undefined;
         if (viaCapability) {
           next = node.state;
           reason = node.state === "down" ? `Relies on ${entity.name}, which is unavailable.` : `Relies on ${entity.name}, which is ${node.state}.`;
         } else {
           const behaviour = relation.failure;
           const declared = behaviour?.onFailure;
-          const mode = declared && declared !== "unknown" ? declared : relation.edge === "async" ? "queue" : "fail";
-          assumed = !behaviour || declared === "unknown";
+          // The latest check that contradicts the design wins: predict what was seen, not what was planned.
+          contra = dep.attestations.filter((a) => a.claim === `failure:${id}` && a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0];
+          const designedMode = declared && declared !== "unknown" ? declared : relation.edge === "async" ? "queue" : "fail";
+          const mode = contra?.contradicts?.onFailure ?? designedMode;
+          assumed = !contra && (!behaviour || declared === "unknown");
           if (mode === "ignore") continue;
           if (mode === "isolate") next = "contained";
           else if (mode === "queue") next = "delayed";
@@ -338,8 +355,11 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         }
         const existing = result.get(dependent);
         if (existing && STATE_RANK[existing.state] >= STATE_RANK[next]) continue;
-        result.set(dependent, { id: dependent, state: next, path: [...node.path, dependent], relation, reason, assumed });
-        void dep;
+        const disputed = !viaCapability && contra?.contradicts
+          ? { designed: relation.failure?.onFailure ?? "fail", observed: contra.contradicts.onFailure, method: contra.method, on: contra.on, by: contra.by, note: contra.contradicts.observed }
+          : undefined;
+        if (disputed) reason = `Designed to ${VERB[disputed.designed] ?? disputed.designed}, but a ${disputed.method} on ${disputed.on} saw it ${VERB[disputed.observed] ?? disputed.observed}. ${disputed.note}`;
+        result.set(dependent, { id: dependent, state: next, path: [...node.path, dependent], relation, reason, assumed, ...(disputed && { disputed }) });
         queue.push(dependent);
       }
     }
@@ -447,5 +467,5 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
     return out.sort((a, b) => order[a.severity] - order[b.severity] || a.subject.name.localeCompare(b.subject.name));
   }
 
-  return { tests, signals, lineageUsages, resolve, testsCovering, endpointsReturning, relationsSurfacing, signalsFor, impact, gaps, evidence, docsFor };
+  return { brokenLineage, tests, signals, lineageUsages, resolve, testsCovering, endpointsReturning, relationsSurfacing, signalsFor, impact, gaps, evidence, docsFor };
 }

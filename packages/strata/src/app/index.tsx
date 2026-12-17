@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { toPublicConfig, type StrataProject } from "../config";
 import { getSource, type Source } from "../content/source";
+import { exportModel } from "../model/export";
 import { buildSearchRecords } from "../search/build";
 import { SearchProvider } from "../search/dialog";
 import { CatalogIndexPage, CatalogTypePage } from "./catalog/pages";
@@ -173,5 +174,14 @@ export function createSite(project: StrataProject) {
     return Response.json(buildSearchRecords(load()));
   }
 
-  return { RootLayout, Page, generateStaticParams, generateMetadata, searchIndex };
+  /**
+   * The compiled system model, emitted as /graph.json. `strata impact
+   * --base-model` compares against it, and other tools can read the model
+   * without parsing the content repository.
+   */
+  function graphJson() {
+    return Response.json(exportModel(load()));
+  }
+
+  return { RootLayout, Page, generateStaticParams, generateMetadata, searchIndex, graphJson };
 }

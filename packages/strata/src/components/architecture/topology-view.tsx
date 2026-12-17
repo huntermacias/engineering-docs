@@ -552,7 +552,7 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
                   <X size={14} />
                 </button>
               </div>
-              <div className="min-h-0 overflow-y-auto px-3.5 py-3">
+              <div tabIndex={0} className="min-h-0 overflow-y-auto px-3.5 py-3">
                 {selectedNode.description && <p className="leading-relaxed text-muted">{selectedNode.description}</p>}
                 {Object.keys(selectedNode.meta).length > 0 && (
                   <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -607,7 +607,7 @@ function TopologyInner({ spec: original, linkId, height = 440, entityUrls = {}, 
 function TopologyList({ spec, entityUrls, height, hidden }: { spec: TopologySpec; entityUrls: Record<string, string>; height?: number; hidden?: boolean }) {
   const label = (id: string) => spec.nodes.find((n) => n.id === id)?.label ?? id;
   return (
-    <div className={cn("overflow-y-auto", hidden && "[&>*]:invisible")} style={height ? { height } : undefined}>
+    <div tabIndex={hidden ? undefined : 0} className={cn("focus-visible:outline-none", hidden ? "overflow-hidden [&>*]:invisible" : "overflow-y-auto")} style={height ? { height } : undefined}>
       <table className="w-full text-[0.8125rem]">
         <thead>
           <tr className="border-b border-line text-left text-xs text-subtle">

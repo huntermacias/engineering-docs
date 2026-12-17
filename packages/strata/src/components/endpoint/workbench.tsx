@@ -474,12 +474,12 @@ function JsonView({ value, fields, selected, onSelect, path, depth }: { value: u
                   type="button"
                   onClick={() => onSelect(p)}
                   title={def.description || "Trace this field"}
-                  className={cn("-mx-1 rounded-[3px] px-1 text-left transition-colors", isSel ? "bg-accent-soft text-accent-text" : "text-[var(--viz-1)] hover:bg-hover")}
+                  className={cn("-mx-1 rounded-[3px] px-1 text-left transition-colors", isSel ? "bg-accent-soft text-accent-text" : "text-accent-text hover:bg-hover")}
                 >
                   "{k}"
                 </button>
               ) : (
-                <span className={def ? "text-[var(--viz-1)]" : "text-muted"}>"{k}"</span>
+                <span className={def ? "text-accent-text" : "text-muted"}>"{k}"</span>
               )}
               <span className="text-subtle">: </span>
               {v !== null && typeof v === "object" ? (
@@ -509,9 +509,9 @@ function JsonView({ value, fields, selected, onSelect, path, depth }: { value: u
 
 function Scalar({ v }: { v: unknown }) {
   if (v === null) return <span className="text-warn">null</span>;
-  if (typeof v === "string") return <span className="text-[var(--viz-3)]">"{v}"</span>;
-  if (typeof v === "number") return <span className="text-[var(--viz-2)]">{v}</span>;
-  if (typeof v === "boolean") return <span className="text-[var(--viz-5)]">{String(v)}</span>;
+  if (typeof v === "string") return <span className="text-ok">"{v}"</span>;
+  if (typeof v === "number") return <span className="text-warn">{v}</span>;
+  if (typeof v === "boolean") return <span className="text-danger">{String(v)}</span>;
   return <span>{String(v)}</span>;
 }
 

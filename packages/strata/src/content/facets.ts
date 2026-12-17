@@ -321,6 +321,18 @@ export const attestationSchema = z
     /** Where the confirmation holds, e.g. "EU region only". */
     scope: z.string().optional(),
     caveat: z.string().optional(),
+    /**
+     * Set when the check found the system behaving differently from its
+     * design. Only meaningful for `failure:<target>` claims. Impact analysis
+     * then predicts with the observed behaviour, and marks the step disputed.
+     */
+    contradicts: z
+      .object({
+        onFailure: z.enum(["fail", "fallback", "degrade", "isolate", "queue", "ignore"]),
+        observed: z.string(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

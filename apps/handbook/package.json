@@ -8,7 +8,9 @@
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "serve": "node ../../scripts/serve-static.mjs out",
     "typecheck": "tsc --noEmit -p .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "import": "strata import",
+    "impact": "strata impact --base origin/main"
   },
   "dependencies": {
     "@strata/framework": "workspace:*",

@@ -14,9 +14,15 @@ const HELP = `strata <command>
       --check     write nothing; exit 1 if an import is due (for CI)
       --summary   also write the Markdown change summary to <file>
 
-  impact --base <git-ref> [--format md|json] [--out <file>]
-      Compare the model at <git-ref> with the working tree and report what
-      the changes affect: endpoints, callers, capabilities, tests, alerts, docs.
+  impact --base <git-ref> | --base-model <graph.json>
+         [--format md|json] [--out <file>] [--fail-on breaking|behaviour]
+      Compare the model at <git-ref> (or a published graph.json) with the
+      working tree and report what the changes reach: response fields,
+      endpoints, capabilities, tests, documents and owners.
+      --fail-on   exit 1 when there is a change of that severity or worse
+
+  model [--out <file>]
+      Print the compiled system model as JSON (the site's graph.json).
 
   explain <entity-id> [<path>]
       Show where an entity's facts come from: declared, imported, drift.
@@ -59,6 +65,14 @@ export async function main(argv: string[]): Promise<number> {
     if (command === "explain") {
       const { explain } = await import("./explain");
       console.log(explain(project, args[0], args[1]));
+      return 0;
+    }
+    if (command === "model") {
+      const { compileModel } = await import("./impact");
+      const text = `${JSON.stringify(await compileModel(project.root, { reimport: false }), null, 2)}\n`;
+      const out = flag(args, "--out");
+      if (out) fs.writeFileSync(out, text);
+      else process.stdout.write(text);
       return 0;
     }
     if (command === "impact") {

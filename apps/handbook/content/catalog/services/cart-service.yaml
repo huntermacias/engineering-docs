@@ -13,4 +13,6 @@ relations:
   - { type: calls, target: inventory-service, label: gRPC, failure: { onFailure: degrade, timeoutMs: 150, behaviour: "Adds items without an availability check and marks the cart unchecked; checkout re-validates (rule C3)." } }
 signals:
   - { id: cart-overview, kind: dashboard, title: "Cart service", where: "Dashboards › Checkout › Cart" }
+attestations:
+  - { claim: "failure:inventory-service", method: drill, by: Cart, on: 2026-11-19, scope: "staging game day, inventory-service paused", contradicts: { onFailure: fail, observed: "Add to cart returned 503 instead of adding the item unchecked. The shared gRPC client retries a timed-out availability check three times (4 × 150 ms), which overruns the edge's 500 ms deadline for cart routes." } }
 verification: {}

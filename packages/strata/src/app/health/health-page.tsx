@@ -54,7 +54,7 @@ export function HealthPage({ source }: { source: Source }) {
       edges.push({ relation: r, state: b.state, headline: b.headline, tier: tierOf(source, e) });
     }
   }
-  const stateOrder: BehaviourState[] = ["assumed", "unknown", "designed", "observed", "verified"];
+  const stateOrder: BehaviourState[] = ["disputed", "assumed", "unknown", "designed", "observed", "verified"];
   edges.sort((a, b) => stateOrder.indexOf(a.state) - stateOrder.indexOf(b.state) || (TIER_RANK[a.tier] ?? 3) - (TIER_RANK[b.tier] ?? 3));
   const edgeCounts = stateOrder.map((s) => [s, edges.filter((x) => x.state === s).length] as const);
 
@@ -166,7 +166,7 @@ export function HealthPage({ source }: { source: Source }) {
         <p className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-subtle">
           {edgeCounts.map(([s, n]) => (
             <StateLabel key={s} state={s}>
-              <span className={cn(n && (s === "assumed" || s === "unknown") ? "text-warn" : "")}>
+              <span className={cn(n && (s === "assumed" || s === "unknown" || s === "disputed") ? "text-warn" : "")}>
                 {n} {s}
               </span>
             </StateLabel>

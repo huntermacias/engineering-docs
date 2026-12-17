@@ -1,5 +1,3 @@
-import { topologyFromCatalog } from "../../components/architecture/from-catalog";
-import { TopologyView } from "../../components/architecture/topology-view";
 import type { Source } from "../../content/source";
 import { impactConsequences } from "../entity/dossier";
 import { previewMap } from "../entity/parts";
@@ -8,7 +6,6 @@ import { ImpactExplorer, type ImpactScenario } from "./impact-explorer";
 export function ImpactPage({ source }: { source: Source }) {
   const { catalog, project } = source;
   const capType = project.config.catalog.capabilityType;
-  const system = [...catalog.entities.values()].find((e) => e.type === "system");
   const candidates = [...catalog.entities.values()]
     .filter((e) => e.typeConfig.inTopology && e.incoming.some((r) => r.edge !== "none" || r.failure))
     .sort((a, b) => a.typeConfig.plural.localeCompare(b.typeConfig.plural) || a.name.localeCompare(b.name));
@@ -17,7 +14,23 @@ export function ImpactPage({ source }: { source: Source }) {
     const impact = source.graph.impact(c.id);
     const cons = impactConsequences(source, c.id, impact.filter((n) => n.id !== c.id));
     scenarios[c.id] = {
-      nodes: impact.map((n) => ({ id: n.id, state: n.state, reason: n.reason, path: n.path, assumed: n.assumed })),
+      nodes: impact.map((n) => {
+        const r = n.relation;
+        const viaCapability = r?.type === project.config.catalog.capabilityRelation;
+        const b = r && !viaCapability ? source.knowledge.behaviour(r) : undefined;
+        return {
+          id: n.id,
+          state: n.state,
+          reason: n.reason,
+          path: n.path,
+          assumed: n.assumed,
+          mode: !r ? "origin" : viaCapability ? "relies" : n.disputed ? n.disputed.observed : r.failure && r.failure.onFailure !== "unknown" ? r.failure.onFailure : n.assumed ? "assumed" : "fail",
+          timeoutMs: r?.failure?.timeoutMs,
+          retries: r?.failure?.retries || undefined,
+          evidence: b && { state: b.state, headline: b.headline },
+          disputed: n.disputed,
+        };
+      }),
       errors: cons.errors.map((e) => e.id),
       alerts: cons.alerts.map(({ signal, owner }) => {
         const rb = signal.runbook ? source.graph.resolve(signal.runbook.startsWith("doc:") ? signal.runbook : `doc:${signal.runbook}`) : undefined;
@@ -27,8 +40,6 @@ export function ImpactPage({ source }: { source: Source }) {
   }
   const capabilities = catalog.byType(capType).map((e) => e.id);
   const customerFacing = [...catalog.entities.values()].filter((e) => e.interface || e.type === capType || e.typeConfig.diagramKind === "client").map((e) => e.id);
-  const spec = topologyFromCatalog(catalog, project.config, system ? { system: system.id, groupByType: false, title: "Halden, painted by failure impact" } : { title: "System" });
-  const entityUrls = Object.fromEntries([...catalog.entities.values()].map((e) => [e.id, e.url]));
   const initial = scenarios["catalog-cache"] ? "catalog-cache" : candidates[0]!.id;
   return (
     <div className="mx-auto w-full max-w-[84rem] px-4 pb-28 pt-10 md:px-6">
@@ -36,12 +47,9 @@ export function ImpactPage({ source }: { source: Source }) {
         <p className="font-mono text-2xs text-subtle">Impact</p>
         <h1 className="mt-2 text-[2.125rem] font-semibold leading-[1.1] tracking-[-0.026em]">What breaks when something fails</h1>
         <p className="mt-4 text-[1.0625rem] leading-relaxed text-muted">
-          Choose a component. Strata follows every recorded dependency and its designed failure behaviour (fail, fall back, degrade, isolate or queue) to show which customer capabilities break, which only degrade, and why. Where behaviour was never recorded, it assumes the worst and says so.
+          Choose a component. Strata follows every recorded dependency and its failure behaviour to predict which capabilities break, which only degrade, and why. Each step says what the prediction rests on: a design someone wrote down, a check that confirmed it, a check that contradicted it, or nothing at all.
         </p>
       </header>
-      <div className="mt-8">
-        <TopologyView spec={spec} entityUrls={entityUrls} linkId="impact-map" height={460} />
-      </div>
       <div className="mt-10">
         <ImpactExplorer
           candidates={candidates.map((c) => ({ id: c.id, group: c.typeConfig.plural }))}
@@ -49,7 +57,6 @@ export function ImpactPage({ source }: { source: Source }) {
           previews={previewMap(source)}
           capabilities={capabilities}
           customerFacing={customerFacing}
-          linkId="impact-map"
           initial={initial}
         />
       </div>

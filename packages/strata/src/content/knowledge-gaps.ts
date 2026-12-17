@@ -69,6 +69,19 @@ export function knowledgeGaps(catalog: Catalog, graph: Graph, k: Knowledge, conf
     // Unknowns people recorded on purpose.
     for (const u of e.unknowns) out.push({ id: `${e.id}:unknown:${u.about}`, severity: "medium", category: "behaviour", subject: subject(e), message: `Nobody knows: ${u.about}${u.note ? `. ${u.note}` : ""}`, file: e.file, line: e.lines.unknowns });
     for (const r of e.outgoing) {
+      if (r.failure && r.failure.onFailure !== "unknown" && k.behaviour(r).state === "disputed") {
+        const contra = e.attestations.filter((a) => a.claim === `failure:${r.target}` && a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0]!;
+        out.push({
+          id: `${e.id}:disputed:${r.target}`,
+          severity: "high",
+          category: "behaviour",
+          subject: subject(e),
+          message: `Design and reality disagree: ${e.name} is designed to ${r.failure.onFailure} when ${catalog.entities.get(r.target)?.name ?? r.target} fails, but a ${contra.method} on ${contra.on} saw it ${contra.contradicts!.onFailure}. ${contra.contradicts!.observed}`,
+          file: e.file,
+          line: e.lines.attestations ?? e.lines.relations,
+          fix: "Fix the implementation and record a new check, or change the documented behaviour to what happens.",
+        });
+      }
       if (r.failure?.onFailure === "unknown") out.push({ id: `${e.id}:unknown-failure:${r.target}`, severity: "medium", category: "behaviour", subject: subject(e), message: `Nobody knows what ${e.name} does when ${catalog.entities.get(r.target)?.name ?? r.target} fails. Impact analysis assumes the worst.`, file: e.file, line: e.lines.relations });
     }
 
@@ -86,6 +99,12 @@ export function knowledgeGaps(catalog: Catalog, graph: Graph, k: Knowledge, conf
         }
       }
     }
+  }
+
+  // Lineage that points at a column the schema no longer has.
+  for (const b of graph.brokenLineage) {
+    const e = b.endpoint;
+    out.push({ id: `${e.id}:broken-lineage:${b.fieldPath}:${b.hop.at}.${b.hop.field}`, severity: "high", category: "lineage", subject: subject(e), message: `The origin of ${b.fieldPath} is recorded as ${b.hop.at}.${b.hop.field}, which ${b.source} no longer has. The column was renamed or dropped; the trace for this field stops there.`, file: e.provenance.authoredFile ?? e.file, line: e.lines.interface, fix: `- { at: ${b.hop.at}, field: <new column name>, op: ${b.hop.op} }` });
   }
 
   // Annotations whose imported subject is gone.

@@ -24,7 +24,7 @@
   --bg-active: oklch(0.93 0.004 265);
   --fg: oklch(0.2 0.006 265);
   --fg-muted: oklch(0.45 0.008 265);
-  --fg-subtle: oklch(0.58 0.008 265);
+  --fg-subtle: oklch(0.535 0.008 265);
   --border: oklch(0.2 0.01 265 / 0.1);
   --border-strong: oklch(0.2 0.01 265 / 0.18);
   --ring: color-mix(in oklch, var(--accent-base) 55%, transparent);
@@ -33,8 +33,8 @@
   --accent-soft: color-mix(in oklch, var(--accent-base) 10%, var(--bg));
   --accent-text: color-mix(in oklch, var(--accent-base) 80%, black);
 
-  --ok: oklch(0.56 0.13 155);
-  --warn: oklch(0.66 0.14 70);
+  --ok: oklch(0.52 0.12 155);
+  --warn: oklch(0.555 0.13 65);
   --danger: oklch(0.57 0.19 25);
   --info: var(--accent-text);
 
@@ -71,7 +71,7 @@
   --bg-active: oklch(0.25 0.006 265);
   --fg: oklch(0.95 0.003 265);
   --fg-muted: oklch(0.74 0.006 265);
-  --fg-subtle: oklch(0.58 0.008 265);
+  --fg-subtle: oklch(0.615 0.008 265);
   --border: oklch(1 0 0 / 0.075);
   --border-strong: oklch(1 0 0 / 0.14);
   --accent: color-mix(in oklch, var(--accent-base) 92%, white);

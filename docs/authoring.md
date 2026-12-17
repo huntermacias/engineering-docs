@@ -140,6 +140,65 @@ References use one syntax everywhere: `entity-id`, `entity-id#scenario`, `doc:pa
 
 The **Knowledge health** page lists what the build can tell is missing or stale (unverified entities, fields without lineage, untested scenarios, alerts without runbooks, relations without failure behaviour), each with the file and line to edit and, where possible, a snippet to paste.
 
+## Importing from engineering artifacts
+
+Most structure should be imported, not typed. List sources in `strata.config.tsx`:
+
+```ts
+imports: [
+  { id: "storefront-api", importer: "openapi", path: "sources/openapi/storefront-api.yaml", options: { servedByTag: { catalog: "catalog-service" } } },
+  { id: "catalog-db-schema", importer: "postgres", path: "sources/migrations/catalog-db", options: { database: "catalog-db" } },
+  { id: "alert-rules", importer: "prometheus", path: "sources/alerts", options: { entityLabel: "component" } },
+  { id: "ci-tests", importer: "junit", path: "sources/tests/ci/latest.xml" },
+  { id: "owners", importer: "codeowners", path: "CODEOWNERS" },
+],
+```
+
+Run `pnpm strata import` and commit what it writes under `content/catalog/.imported/` and `strata.lock`. Then write only what the artifacts cannot know in the entity's own file, using the same id and names:
+
+```yaml
+id: get-product            # matches the operationId the OpenAPI importer used
+purpose: Why this endpoint exists.
+interface:
+  response:
+    fields:
+      - name: title         # matched by name; type and nullability come from the spec
+        lineage: [...]
+```
+
+- Your values win. If you state a fact that disagrees with an import (say `nullable: true` where the migration made the column `NOT NULL`), it is shown as drift until one of the two changes.
+- An annotation for a field, column or scenario the import no longer has is reported as an orphan, with file and line.
+- `strata explain <id> [path]` shows where every fact of an entity comes from.
+- In CI, `strata import --check` fails when generated files are out of date.
+
+## Evidence
+
+Strata separates what is written from what is confirmed ([ADR 0013](adr/0013-provenance-and-evidence.md)).
+
+```yaml
+interface:
+  scenarios:
+    - { id: duplicate, label: Duplicate submission, status: 200, expects: [orderId, K1] }      # what a test must check to count as asserting it
+    - { id: pricing-degraded, label: Pricing unavailable, status: 200, failureOf: pricing-service }
+
+verification:
+  tests:
+    - { id: pricing-timeout, name: "Pricing timeout degrades", covers: [get-product#pricing-degraded], asserts: [price, purchasable, R3], injects: [pricing-service] }
+
+attestations:          # after a drill, game day, incident or review
+  - { claim: "failure:brightvane", method: drill, by: Payments, on: 2026-12-03, record: "doc:operations/runbooks/payment-provider-outage", caveat: "breaker timing not checked" }
+  - { claim: "failure:inventory-service", method: drill, by: Cart, on: 2026-11-19, contradicts: { onFailure: fail, observed: "Returned 503 instead of degrading." } }
+
+unknowns:
+  - { about: "whether a failed status update after label purchase is retried" }
+```
+
+Test runs come from imported JUnit reports; runs older than `evidenceMaxAgeDays` stop counting. A `contradicts` attestation makes the behaviour disputed: impact analysis then predicts what was seen, not what was designed.
+
+## Change impact
+
+`pnpm strata impact --base origin/main` compares the model at that ref with your working tree and prints what the change reaches: response fields (through lineage), endpoints, capabilities, tests that assert or only exercise it, documents and owners. Formatting and prose changes report nothing. See [ADR 0014](adr/0014-change-impact.md) and the example workflow in [`ci/strata-impact.yml`](ci/strata-impact.yml), which posts the report as a pull request comment.
+
 ## Components
 
 ### Content

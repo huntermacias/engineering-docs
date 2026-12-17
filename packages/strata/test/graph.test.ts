@@ -185,6 +185,21 @@ describe("knowledge gaps", () => {
   });
 });
 
+describe("disputed failure behaviour", () => {
+  it("predicts with what a check saw, marks the step disputed and reports the gap", () => {
+    const api = system["catalog/api.yaml"]!.replace("verification:", `attestations:
+  - { claim: "failure:prices", method: drill, by: Core, on: 2026-12-01, contradicts: { onFailure: fail, observed: "Returned 500 instead of omitting prices." } }
+verification:`);
+    const s = project({ "catalog/api.yaml": api }, { asOf: "2026-12-16" });
+    const step = s.graph.impact("prices").find((n) => n.id === "api")!;
+    expect(step.state).toBe("down");
+    expect(step.disputed).toMatchObject({ designed: "fallback", observed: "fail", method: "drill" });
+    const r = s.catalog.entities.get("api")!.outgoing.find((x) => x.target === "prices")!;
+    expect(s.knowledge.behaviour(r).state).toBe("disputed");
+    expect(s.gaps().some((g) => g.id === "api:disputed:prices" && g.severity === "high")).toBe(true);
+  });
+});
+
 describe("evidence", () => {
   const asOf = { asOf: "2026-12-16" };
   const withTest = (test: string, extraApi = "") =>
