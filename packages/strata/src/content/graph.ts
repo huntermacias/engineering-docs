@@ -51,7 +51,7 @@ export interface ImpactNode {
 }
 
 export type GapSeverity = "high" | "medium" | "low";
-export type GapCategory = "ownership" | "behaviour" | "observability" | "verification" | "lineage" | "freshness" | "documentation";
+export type GapCategory = "ownership" | "behaviour" | "observability" | "verification" | "lineage" | "freshness" | "documentation" | "provenance";
 
 export interface Gap {
   id: string;
@@ -192,7 +192,8 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
     }
 
     for (const s of e.signals) {
-      if (s.runbook) {
+      // An imported alert may point at a runbook outside this site; only check links into it.
+      if (s.runbook && !/^https?:\/\//.test(s.runbook)) {
         const r = must(f, s.runbook.startsWith("doc:") ? s.runbook : `doc:${s.runbook}`, `signal "${s.id}" runbook`, "Use the document path below content/docs, e.g. doc:operations/runbooks/catalog-cache-stampede.");
         if (r.kind !== "doc") throw new ContentError(f, `signal "${s.id}" runbook must be a document`);
       }
@@ -213,6 +214,14 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         for (const ev of score.evidence) must(f, ev, `assessment "${key}" evidence`);
       }
     }
+    for (const a of e.attestations) {
+      if (a.record) must(f, a.record, `attestation "${a.claim}" record`);
+      const m = /^failure:(.+)$/.exec(a.claim);
+      if (m && !e.outgoing.some((r) => r.target === m[1])) throw new ContentError(f, `attestation claims the failure behaviour toward "${m[1]}", but ${e.id} has no relation to it`);
+      const sc = /^(?:scenario:)?([a-z0-9-]+)#([a-z0-9-]+)$/.exec(a.claim);
+      if (sc) must(f, `${sc[1]}#${sc[2]}`, `attestation "${a.claim}"`);
+    }
+    for (const t of e.verification?.tests ?? []) for (const x of t.injects) must(f, x, `test "${t.id}" injects`);
 
     const api = e.interface;
     if (api) {
@@ -377,6 +386,8 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
     };
   }
 
+  const importInputs = new Map(catalog.imports.map((i) => [i.id, i.inputs.length === 1 ? i.inputs[0]! : i.inputs[0]!.replace(/\/[^/]+$/, "/")]));
+
   function gaps(now = new Date()): Gap[] {
     const out: Gap[] = [];
     const subject = (e: Entity) => ({ name: e.name, url: e.url, icon: e.typeConfig.icon, type: e.typeConfig.label, id: e.id, owner: e.owner });
@@ -404,12 +415,14 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         }
       }
       for (const s of e.signals) {
-        if (s.kind === "alert" && !s.runbook) out.push({ id: `${e.id}:runbook:${s.id}`, severity: s.severity === "page" ? "high" : "medium", category: "observability", subject: subject(e), message: `Alert "${s.title}" has no runbook. Whoever is paged starts from nothing.`, file: e.file, line: e.lines.signals, fix: `runbook: doc:operations/runbooks/<slug>` });
+        if (s.kind === "alert" && !s.runbook) {
+          // An imported alert is fixed in its rule file, not in the catalog.
+          const origin = e.provenance.derived.get(`signals[${s.id}].kind`);
+          const rules = origin ? importInputs.get(origin.source) : undefined;
+          out.push({ id: `${e.id}:runbook:${s.id}`, severity: s.severity === "page" ? "high" : "medium", category: "observability", subject: subject(e), message: `Alert "${s.title}" has no runbook. Whoever is paged starts from nothing.`, file: rules ?? e.file, line: rules ? undefined : e.lines.signals, fix: rules ? "annotations:\n  runbook_url: <docs URL of the runbook>" : `runbook: doc:operations/runbooks/<slug>` });
+        }
       }
       if (e.interface) {
-        for (const s of e.interface.scenarios) {
-          if (!testsCovering(`${e.id}#${s.id}`).length) out.push({ id: `${e.id}:test:${s.id}`, severity: s.status >= 500 ? "medium" : "low", category: "verification", subject: subject(e), message: `Scenario "${s.label}" is not covered by any recorded test.`, file: e.file, line: e.lines.interface, fix: `covers: [${e.id}#${s.id}]` });
-        }
         for (const { path, field } of walkFields(e.interface.response.fields)) {
           if (!field.fields.length && !field.lineage.length) out.push({ id: `${e.id}:lineage:${path}`, severity: "low", category: "lineage", subject: subject(e), message: `Response field ${path} has no recorded origin.`, file: e.file, line: e.lines.interface, fix: "lineage:\n  - { at: <entity>, field: <column or field>, op: read }" });
         }

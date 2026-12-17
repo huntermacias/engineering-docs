@@ -35,7 +35,7 @@ entities:
           values:
             - EU
             - UK
-            - "false"
+            - NO
         - name: Accept-Language
           in: header
           type: enum

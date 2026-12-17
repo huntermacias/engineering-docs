@@ -102,7 +102,7 @@ interface:
     - { id: miss, label: Missing, when: "No product.", status: 404 }`,
 };
 
-function project(overrides: Record<string, string> = {}) {
+function project(overrides: Record<string, string> = {}, extra: Partial<SiteConfigInput> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "strata-graph-"));
   dirs.push(root);
   for (const [rel, text] of Object.entries({ ...system, ...overrides })) {
@@ -110,7 +110,7 @@ function project(overrides: Record<string, string> = {}) {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, text);
   }
-  return getSource(defineProject({ root, config }));
+  return getSource(defineProject({ root, config: { ...config, ...extra } }));
 }
 
 const states = (s: ReturnType<typeof project>, id: string) => Object.fromEntries(s.graph.impact(id).map((n) => [n.id, n.state]));
@@ -176,7 +176,7 @@ describe("knowledge gaps", () => {
     expect(has("api", /no runbook/i)).toBe(true);
     expect(has("api", /flaky/i)).toBe(true);
     expect(has("api", /verified 349 days ago/i)).toBe(true);
-    expect(has("get-product", /Missing/)).toBe(true); // untested scenario
+    expect(s.gaps().some((g) => g.subject.id === "get-product" && /"Missing" is at level 0/.test(g.message))).toBe(true); // untested scenario
     expect(has("get-product", /price/)).toBe(true); // field without lineage
     expect(has("gateway", /verified/i)).toBe(false);
     for (const g of list) expect(g.file).toMatch(/^content\/catalog\//);
@@ -184,6 +184,63 @@ describe("knowledge gaps", () => {
     expect(runbook.line).toBeGreaterThan(1);
   });
 });
+
+describe("evidence", () => {
+  const asOf = { asOf: "2026-12-16" };
+  const withTest = (test: string, extraApi = "") =>
+    system["catalog/api.yaml"]!.replace(`    - { id: api-hit, name: "Product hit", kind: integration, covers: ["get-product#hit"] }`, `    - ${test}`) + extraApi;
+  const level = (s: ReturnType<typeof project>, scenario = "hit") => {
+    const ep = s.catalog.entities.get("get-product")!;
+    return s.knowledge.coverage(ep, ep.interface!.scenarios.find((x) => x.id === scenario)!);
+  };
+
+  it("treats a linked test without a recorded run as a claim, not evidence", () => {
+    const c = level(project({}, asOf));
+    expect(c.level).toBe(1);
+    expect(c.headline).toMatch(/no run recorded/);
+  });
+
+  it("counts a recent passing run, and asks for assertions on what makes the situation distinct", () => {
+    const run = `lastRun: { date: 2026-12-15, result: passed }`;
+    const partial = level(project({ "catalog/api.yaml": withTest(`{ id: t, name: T, kind: integration, covers: ["get-product#hit"], asserts: [title], ${run} }`) }, asOf));
+    expect(partial.level).toBe(2);
+    expect(partial.missing).toEqual(["price"]);
+    const full = level(project({ "catalog/api.yaml": withTest(`{ id: t, name: T, kind: integration, covers: ["get-product#hit"], asserts: [title, price], ${run} }`) }, asOf));
+    expect(full.level).toBe(3);
+    expect(full.max).toBe(3);
+  });
+
+  it("lets evidence decay with age", () => {
+    const c = level(project({ "catalog/api.yaml": withTest(`{ id: t, name: T, kind: integration, covers: ["get-product#hit"], asserts: [title, price], lastRun: { date: 2026-11-01, result: passed } }`) }, asOf));
+    expect(c.level).toBe(1);
+    expect(c.headline).toMatch(/last passed 45 days ago/);
+  });
+
+  it("reaches level 4 only when the dependency failure behind a situation is injected", () => {
+    const ep = system["catalog/get-product.yaml"]!.replace(`{ id: miss, label: Missing, when: "No product.", status: 404 }`, `{ id: miss, label: Missing, when: "No product.", status: 404, failureOf: db, expects: [] }`);
+    const test = (inj: string) => withTest(`{ id: t, name: T, kind: chaos, covers: ["get-product#miss"], ${inj} lastRun: { date: 2026-12-15, result: passed } }`);
+    expect(level(project({ "catalog/get-product.yaml": ep, "catalog/api.yaml": test("") }, asOf), "miss")).toMatchObject({ level: 3, max: 4 });
+    expect(level(project({ "catalog/get-product.yaml": ep, "catalog/api.yaml": test("injects: [db],") }, asOf), "miss")).toMatchObject({ level: 4 });
+  });
+
+  it("grades failure behaviour by what confirms it", () => {
+    const behaviour = (s: ReturnType<typeof project>) => s.knowledge.behaviour(s.catalog.entities.get("api")!.outgoing.find((r) => r.target === "prices")!).state;
+    expect(behaviour(project({}, asOf))).toBe("designed");
+    const incident = system["catalog/api.yaml"]! + `\nattestations:\n  - { claim: "failure:prices", method: incident, by: Core, on: 2026-10-01 }`;
+    expect(behaviour(project({ "catalog/api.yaml": incident }, asOf))).toBe("observed");
+    const injected = withTest(`{ id: t, name: T, kind: chaos, injects: [prices], covers: [prices], lastRun: { date: 2026-12-14, result: passed } }`);
+    expect(behaviour(project({ "catalog/api.yaml": injected }, asOf))).toBe("verified");
+    const api = s0().catalog.entities.get("api")!;
+    expect(s0().knowledge.behaviour(api.outgoing.find((r) => r.target === "db")!).state).toBe("assumed");
+  });
+
+  it("rejects attestations about a dependency that does not exist", () => {
+    const bad = system["catalog/api.yaml"]! + `\nattestations:\n  - { claim: "failure:nowhere", method: drill, by: Core, on: 2026-10-01 }`;
+    expect(() => project({ "catalog/api.yaml": bad })).toThrow(/nowhere/);
+  });
+});
+
+const s0 = () => project({}, { asOf: "2026-12-16" });
 
 describe("search", () => {
   it("indexes response fields, columns, alerts and scenarios as facts", () => {

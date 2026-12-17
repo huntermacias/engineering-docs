@@ -9,6 +9,7 @@ import { Icon } from "../../ui/icon";
 import { EntityNeighbourhood } from "../catalog/neighbourhood";
 import type { Block } from "./block";
 import { EntityChip } from "./chip";
+import { StateLabel } from "./evidence";
 import { type Lens, LensRail } from "./lens-rail";
 import { daysAgo, EditLink, Eyebrow, formatDate, impactTone, Ledger, onFailureLabel, preview, Section } from "./parts";
 import { CapabilitySections, DataSection, ErrorSections, InterfaceSection } from "./sections-kinds";
@@ -61,13 +62,13 @@ export function capabilitiesOf(source: Source, e: Entity): { capability: Entity;
 }
 
 export function Dossier({ source, entity }: { source: Source; entity: Entity }) {
-  const now = new Date();
-  const gaps = source.graph.gaps(now).filter((g) => g.subject.url === entity.url);
+  const now = source.asOf;
+  const gaps = source.gaps().filter((g) => g.subject.url === entity.url);
   const ctx: DossierContext = { source, entity, gaps, now };
   const blocks: Block[] = [];
   const deps = dependencyRelations(source, entity);
 
-  blocks.push({ id: "overview", label: "Overview", gapCategories: ["ownership", "documentation", "freshness"], render: (i) => <OverviewSection ctx={ctx} index={i} /> });
+  blocks.push({ id: "overview", label: "Overview", gapCategories: ["ownership", "documentation", "freshness", "provenance"], render: (i) => <OverviewSection ctx={ctx} index={i} /> });
 
   if (entity.error) blocks.push(...ErrorSections(ctx));
   if (entity.type === source.project.config.catalog.capabilityType) blocks.push(...CapabilitySections(ctx));
@@ -175,9 +176,10 @@ function DossierHeader({ ctx }: { ctx: DossierContext }) {
       {e.summary && <p className="mt-4 max-w-[48rem] text-[1.0625rem] leading-relaxed text-muted">{e.summary}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-line py-3 text-[0.8125rem]">
         {e.owner && (
-          <span>
+          <span title={e.provenance.derived.has("owner") ? `From ${e.provenance.derived.get("owner")!.source} (CODEOWNERS)` : "Written in the catalog"}>
             <span className="text-subtle">Owner </span>
             <span className="text-fg">{e.owner}</span>
+            {e.provenance.derived.has("owner") && <span className="ml-1.5 text-2xs text-subtle">CODEOWNERS</span>}
           </span>
         )}
         {oncall && (
@@ -335,6 +337,7 @@ function RelationRow({ source, r, direction }: { source: Source; r: Relation; di
         )}
         {f?.sideEffect && <p className="mt-1 text-muted">{f.sideEffect}</p>}
         {f?.circuitBreaker && <p className="mt-1 text-muted">Circuit breaker: {f.circuitBreaker}</p>}
+        {direction === "out" && (r.edge === "sync" || r.edge === "data" || f) && <BehaviourEvidenceLine source={source} r={r} />}
         {err && (
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-subtle">
             Callers see <EntityChip entity={preview(err)} />
@@ -342,6 +345,36 @@ function RelationRow({ source, r, direction }: { source: Source; r: Relation; di
         )}
       </div>
     </li>
+  );
+}
+
+function BehaviourEvidenceLine({ source, r }: { source: Source; r: Relation }) {
+  const b = source.knowledge.behaviour(r);
+  if (b.state === "assumed") return null; // already said above
+  return (
+    <div className="mt-1.5 text-xs text-subtle">
+      <StateLabel state={b.state}>
+        <span className={cn(b.state === "unknown" && "text-warn")}>{b.state === "designed" ? "Designed, not yet confirmed by a test, drill or incident" : b.headline}</span>
+      </StateLabel>
+      {b.evidence.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-0.5 pl-[17px]">
+          {b.evidence.map((ev) => (
+            <li key={ev.label}>
+              {ev.label}
+              {ev.date && <span> · {formatDate(ev.date)}</span>}
+              {ev.ref?.startsWith("doc:") && source.resolveDocPath(ev.ref.slice(4)) && (
+                <>
+                  {" · "}
+                  <Link href={source.resolveDocPath(ev.ref.slice(4))!.url} className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-fg">
+                    record
+                  </Link>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

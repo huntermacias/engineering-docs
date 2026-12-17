@@ -6,8 +6,8 @@
       "inputs": [
         "sources/openapi/storefront-api.yaml"
       ],
-      "inputDigest": "sha256:2ba03d2a7dbdff1d5a0ee6446a14c9707135e4415fed49343eabd043fae30688",
-      "outputDigest": "sha256:51b42ae7a55e2f7e238a5d36b8d80959e28139dd1a4d2479c3e5b6186646ae95",
+      "inputDigest": "sha256:e9c11565c7671e8d1d9a5ccab83cbe46bb6fd6795151b9ae255a01e6fddfd40c",
+      "outputDigest": "sha256:2120b6481e407ed2c23bf4d69222f0b84c6f91d838833be1f1e116bfdd974396",
       "importerVersion": 1,
       "asOf": "2026-12-17"
     },
@@ -85,8 +85,8 @@
         "sources/tests/nightly/history/2026-12-15-0200.xml",
         "sources/tests/nightly/history/2026-12-16-0200.xml"
       ],
-      "inputDigest": "sha256:7928a4a05491c26bfd10a74410f7bef8286a352a8c4d53dfeb055129a61d49f5",
-      "outputDigest": "sha256:c7735c68c2c993262b9e6fa472f5050bb589418cff2bba55380f178cf7feeb9e",
+      "inputDigest": "sha256:21b9547f49e2389edc63fad6512bf7614b3628b9ef7b86bce6dff6232a750c19",
+      "outputDigest": "sha256:2b7a93396f69c3195fe4ed52968a2e99de9851a01c7cca51fa4597bdb1a19f5a",
       "importerVersion": 1,
       "asOf": "2026-12-17"
     },

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { EntityChip, type EntityPreview } from "../../app/entity/chip";
 import type { FieldDef, InterfaceFacet, LineageHop, Param, Scenario, Stage } from "../../content/facets";
+import { CoverageMeter } from "../../app/entity/evidence";
 import { cn } from "../../ui/cn";
 import { emitTopologyHighlight } from "../architecture/topology-view";
 import { CopyButton } from "../code/copy-button";
@@ -28,7 +29,7 @@ export interface WorkbenchProps {
   drawnAs: Record<string, string>;
   /** Other endpoint fields fed by the same entity field, keyed by "entity.field". */
   alsoFeeds: Record<string, { label: string; url: string; key: string }[]>;
-  coverage: Record<string, { name: string; url: string; status: string }[]>;
+  coverage: Record<string, WorkbenchCoverage>;
   linkId?: string;
 }
 
@@ -38,6 +39,17 @@ const opLabel: Record<LineageHop["op"], string> = { source: "Source", read: "Rea
 const kindLabel: Record<Stage["kind"], string> = {
   receive: "Receive", validate: "Validate", authenticate: "Session", route: "Route", transform: "Transform", enrich: "Enrich", fetch: "Fetch", cache: "Cache", compute: "Compute", persist: "Persist", publish: "Publish", respond: "Respond",
 };
+
+export interface WorkbenchCoverage {
+  level: number;
+  max: number;
+  label: string;
+  headline: string;
+  next?: string;
+  caveats: string[];
+  missing: string[];
+  tests: { name: string; url: string; summary: string; current: boolean }[];
+}
 
 function initialValues(iface: InterfaceFacet, scenario?: Scenario): Values {
   const v: Values = {};
@@ -281,6 +293,7 @@ export function Workbench(props: WorkbenchProps) {
             >
               <span className={cn("font-mono text-2xs tabular-nums", s.status >= 500 ? "text-danger" : s.status >= 400 ? "text-warn" : "text-ok")}>{s.status}</span>
               {s.label}
+              {props.coverage[s.id] && <CoverageMeter coverage={props.coverage[s.id]!} className="ml-0.5" />}
             </button>
           ))}
         </div>
@@ -378,26 +391,46 @@ export function Workbench(props: WorkbenchProps) {
               — causes, handling and diagnosis on the error page.
             </p>
           )}
-          {props.coverage[scenario.id] && (
-            <div className="mt-4 border-t border-line pt-3 text-xs">
-              <span className="text-subtle">Tested by </span>
-              {props.coverage[scenario.id]!.length ? (
-                props.coverage[scenario.id]!.map((t, i) => (
-                  <Fragment key={t.url}>
-                    {i > 0 && <span className="text-subtle">, </span>}
-                    <Link href={t.url} className={cn("hover:underline", t.status === "flaky" ? "text-warn" : "text-fg")}>
-                      {t.name}
-                      {t.status !== "passing" && ` (${t.status})`}
-                    </Link>
-                  </Fragment>
-                ))
-              ) : (
-                <span className="text-warn">no recorded test</span>
-              )}
-            </div>
-          )}
+          {props.coverage[scenario.id] && <Evidence coverage={props.coverage[scenario.id]!} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** What backs this situation: its evidence level, the tests behind it and what would raise it. */
+function Evidence({ coverage: c }: { coverage: WorkbenchCoverage }) {
+  return (
+    <div className="mt-4 border-t border-line pt-3 text-xs" data-evidence>
+      <div className="flex items-center gap-2">
+        <CoverageMeter coverage={c} />
+        <span className="font-medium text-fg">
+          Evidence {c.level} of {c.max} · {c.label}
+        </span>
+      </div>
+      <p className="mt-1 leading-relaxed text-muted">{c.headline}</p>
+      {c.tests.length > 0 && (
+        <ul className="mt-1.5 flex flex-col gap-0.5">
+          {c.tests.map((t) => (
+            <li key={t.url} className="flex flex-wrap items-baseline gap-x-1.5">
+              <Link href={t.url} className={cn("hover:underline", t.current ? "text-fg" : "text-subtle")}>
+                {t.name}
+              </Link>
+              <span className={cn(t.current ? "text-subtle" : "text-warn")}>{t.summary}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.caveats.map((x) => (
+        <p key={x} className="mt-1 text-warn">
+          {x}
+        </p>
+      ))}
+      {c.next && (
+        <p className="mt-1.5 text-subtle">
+          <span className="text-muted">Next level:</span> {c.next}
+        </p>
+      )}
     </div>
   );
 }

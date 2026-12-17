@@ -40,7 +40,7 @@ paths:
           enum:
           - EU
           - UK
-          - false
+          - 'NO'
           default: EU
       - name: Accept-Language
         in: header

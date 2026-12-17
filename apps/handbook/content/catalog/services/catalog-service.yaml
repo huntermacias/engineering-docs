@@ -58,6 +58,8 @@ verification:
   gaps:
     - { text: "No automated test covers availability going stale when the inventory-updates consumer lags.", severity: medium }
   release: ["Contract and integration tests pass on the merge commit.", "Canary at 5% for 30 minutes while watching GetProduct p99 and the product error rate.", "Any change to the cache key version needs a warm-up plan (ADR-0007): a cold cache at peak saturates the database."]
+attestations:
+  - { claim: "failure:catalog-cache", method: incident, by: Catalog Platform, on: 2026-09-14, record: "doc:operations/incidents/2026-09-catalog-stampede", caveat: "one shard of three, about a third of peak load" }
 assessment:
   date: 2026-11-28
   by: Quarterly architecture review

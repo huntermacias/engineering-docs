@@ -113,6 +113,8 @@ export interface ImportSourceInfo {
   inputs: string[];
   /** Date the source's content last changed, from strata.lock. */
   asOf?: string;
+  /** The source files changed after the last import: the model is behind its sources. */
+  stale: boolean;
 }
 
 export interface Catalog {
@@ -241,7 +243,13 @@ function loadGenerated(contentRoot: string, projectRoot: string) {
       throw new ContentError(file, "was changed by hand: it no longer matches strata.lock", "Generated files are overwritten on every import. Put your change in an authored file with the same entity id, then run `strata import`.");
     }
     const origin: ImportOrigin = { source: header.data.source, importer: header.data.importer, file };
-    imports.push({ id: header.data.source, importer: header.data.importer, file, inputs: header.data.inputs, asOf: entry.asOf });
+    // Cheap staleness check: have the inputs changed since they were imported?
+    const current = header.data.inputs.map((i) => {
+      const p = path.join(projectRoot, i);
+      return `${i}\0${fs.existsSync(p) ? fs.readFileSync(p, "utf8") : ""}`;
+    });
+    const stale = sha256(current.join("\0")) !== entry.inputDigest;
+    imports.push({ id: header.data.source, importer: header.data.importer, file, inputs: header.data.inputs, asOf: entry.asOf, stale });
     for (const value of header.data.entities) {
       const id = String(value.id ?? "");
       if (!id) throw new ContentError(file, "contains an entity without an id");

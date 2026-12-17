@@ -19,6 +19,7 @@ const categoryLabel: Record<Gap["category"], string> = {
   lineage: "Data lineage",
   freshness: "Freshness",
   documentation: "Documentation",
+  provenance: "Drift and sources",
 };
 
 export function HealthList({ gaps }: { gaps: GapRow[] }) {

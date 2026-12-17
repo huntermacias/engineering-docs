@@ -103,10 +103,10 @@ interface:
     - { id: hit, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 13 }
     - { id: miss, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 31 }
     - { id: localized, params: { productId: p-48213, region: UK, Accept-Language: de }, latencyMs: 14 }
-    - { id: pricing-degraded, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 94, note: "Latency includes the full 80 ms pricing deadline." }
+    - { id: pricing-degraded, failureOf: pricing-service, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 94, note: "Latency includes the full 80 ms pricing deadline." }
     - { id: not-found, params: { productId: p-00000, region: EU, Accept-Language: en }, latencyMs: 22 }
     - { id: invalid-id, params: { productId: FJ-RJ-M-NVY, region: EU, Accept-Language: en }, latencyMs: 3, invalidParams: true }
-    - { id: catalog-unavailable, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 300, note: "The gateway's 300 ms deadline expires first." }
+    - { id: catalog-unavailable, failureOf: catalog-db, params: { productId: p-48213, region: EU, Accept-Language: en }, latencyMs: 300, note: "The gateway's 300 ms deadline expires first." }
 signals:
   - { id: get-product-latency, kind: metric, title: "GetProduct latency by outcome", description: "p50 and p99 split by cache hit and miss. The miss line is the early warning for a stampede.", query: "histogram_quantile(0.99, sum by (le, cache) (rate(catalog_get_product_seconds_bucket[5m])))", language: PromQL }
   - { id: get-product-errors, kind: logs, title: "Failed product reads", description: "Errors for one product id; add requestId from the error body to follow a single request.", query: "{service=\"catalog-service\", rpc=\"GetProduct\"} | json | level=\"error\" | product_id=\"p-48213\"", language: LogQL, diagnoses: [catalog-unavailable, product-not-found] }

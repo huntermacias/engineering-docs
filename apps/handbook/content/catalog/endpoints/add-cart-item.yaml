@@ -49,5 +49,5 @@ interface:
   scenarios:
     - { id: added, params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 1 }, latencyMs: 21 }
     - { id: insufficient-stock, params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 4 }, latencyMs: 19 }
-    - { id: inventory-degraded, params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 1 }, latencyMs: 168 }
+    - { id: inventory-degraded, failureOf: inventory-service, params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 1 }, latencyMs: 168 }
     - { id: invalid-quantity, params: { cartId: c-7k2m9x4q, sku: FJ-RJ-M-NVY, quantity: 12 }, latencyMs: 4, invalidParams: true }

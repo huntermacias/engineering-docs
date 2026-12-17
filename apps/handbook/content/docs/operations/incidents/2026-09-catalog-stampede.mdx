@@ -1,0 +1,39 @@
+---
+title: "Incident review: catalog stampede after a cache failover"
+navTitle: "2026-09 catalog stampede"
+description: Product pages failed for 11 minutes when a catalog cache shard failed over and every read fell through to the database.
+kind: incident
+owner: Catalog Platform
+lastVerified: 2026-09-21
+verifyEvery: 365
+entities: [catalog-service, catalog-cache, catalog-db, get-product]
+related: [operations/runbooks/catalog-cache-stampede, decisions/adr-0007-jittered-ttl-and-coalescing]
+---
+
+<Callout type="note">Halden is fictional. This review, its timings and its numbers are synthetic and exist to show how Strata links an incident to the behaviour it confirmed.</Callout>
+
+**Summary.** On 14 September 2026 at 19:42 UTC one shard of the catalog cache failed over. Its replacement started empty. For 11 minutes about a third of product reads fell through to the catalog database, the 48-connection pool saturated, and 6% of product page requests returned `CATALOG_UNAVAILABLE`.
+
+## What the model predicted, and what happened
+
+The catalog service records that when the catalog cache fails it **falls back** to the database, with the side effect that "every read now reaches the database". The incident confirmed that behaviour, including the side effect, at a third of peak load rather than all of it:
+
+| Recorded behaviour | Observed |
+| --- | --- |
+| Cache read times out after 25 ms and is treated as a miss | Yes. Cache client timeouts rose from 0 to 1,900 per second. |
+| The miss loads from the catalog database | Yes. Database reads rose from 60 to 690 per second. |
+| Pool saturates within seconds at peak | Saturated after 40 s at 33% of reads. |
+| Cached products keep serving | Yes, on the two healthy shards. |
+
+## Timeline (UTC)
+
+- **19:42** Shard 2 fails over. Hit ratio drops from 97% to 64%.
+- **19:43** `CatalogCacheHitRatioLow` and `CatalogDbPoolSaturated` page the catalog on-call.
+- **19:47** On-call follows the [stampede runbook](../runbooks/catalog-cache-stampede.mdx) and confirms refills are coalesced.
+- **19:49** Read rate to the database shed by raising the not-found TTL and enabling stale reads.
+- **19:53** Hit ratio back above 90%. Errors stop.
+
+## What changed
+
+- The runbook gained the stale-read switch as its first mitigation.
+- A failover drill for the catalog database was planned (`catalog-db-failover-chaos`); it has not run yet, which is why the "Database saturated" situation of `GET /v1/products/{productId}` still has no current evidence.

@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icon";
 import type { Block } from "./block";
 import { EntityChip } from "./chip";
 import type { DossierContext } from "./dossier";
+import { CoverageMeter, SourceLine, StateDot, StateLabel } from "./evidence";
 import { daysAgo, EditLink, Eyebrow, formatDate, Ledger, LevelMeter, preview, Section, Snippet } from "./parts";
 
 const signalIcon = { dashboard: LayoutDashboard, logs: FileSearch, trace: Waypoints, metric: Gauge, alert: BellRing, query: Search, tool: Wrench } as const;
@@ -40,12 +41,14 @@ export function OperateSection({ source, entity: e }: DossierContext): Block | n
         lead={e.error ? "Where to look when callers report this error." : "Where to look first, and what pages whom."}
         actions={<EditLink source={source} file={e.file} line={e.lines.signals} />}
       >
+        <SourceLine section={source.knowledge.section(e, "signals")} />
         {alerts.length > 0 && (
           <div className="mb-9">
             <Eyebrow>Alerts</Eyebrow>
             <ul>
               {alerts.map((s) => {
-                const rb = s.runbook ? source.graph.resolve(s.runbook.startsWith("doc:") ? s.runbook : `doc:${s.runbook}`) : undefined;
+                const external = s.runbook && /^https?:\/\//.test(s.runbook) ? s.runbook : undefined;
+                const rb = s.runbook && !external ? source.graph.resolve(s.runbook.startsWith("doc:") ? s.runbook : `doc:${s.runbook}`) : external ? { url: external, label: new URL(external).hostname } : undefined;
                 return (
                   <li key={s.id} id={`signal-${s.id}`} className="grid grid-cols-[minmax(0,1fr)] scroll-mt-28 gap-x-6 gap-y-1.5 border-b border-line py-3 last:border-0 md:grid-cols-[minmax(0,1fr)_16rem]">
                     <div className="min-w-0">
@@ -53,7 +56,7 @@ export function OperateSection({ source, entity: e }: DossierContext): Block | n
                         <span className={cn("font-mono text-2xs font-medium uppercase tracking-wide", s.severity === "page" ? "text-danger" : "text-subtle")}>{s.severity === "page" ? "Pages" : s.severity}</span>
                         <span className="text-[0.875rem] font-medium text-fg">{s.title}</span>
                       </div>
-                      {s.condition && <p className="mt-0.5 font-mono text-xs text-muted">{s.condition}</p>}
+                      {s.condition && <p className="mt-0.5 font-mono text-xs text-muted">{s.condition.startsWith("holds for ") ? `fires when the query ${s.condition}` : s.condition}</p>}
                       {s.description && <p className="mt-1 text-[0.8125rem] leading-relaxed text-muted">{s.description}</p>}
                       {s.query && <Snippet code={s.query} language={s.language} className="mt-2" />}
                     </div>
@@ -252,8 +255,11 @@ export function VerifySection({ source, entity: e }: DossierContext): Block | nu
         {tests.length > 0 && (
           <div className="mb-9">
             <Eyebrow>Tests</Eyebrow>
+            <SourceLine section={source.knowledge.section(e, "verification.tests")} />
             <ul>
-              {tests.map((t) => (
+              {tests.map((t) => {
+                const ev = source.knowledge.testEvidence(t, e);
+                return (
                 <li key={t.id} id={`test-${t.id}`} className="grid grid-cols-[minmax(0,1fr)] scroll-mt-28 gap-x-6 gap-y-1.5 border-b border-line py-3 last:border-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -266,6 +272,29 @@ export function VerifySection({ source, entity: e }: DossierContext): Block | nu
                       {t.runs && <span>runs {t.runs.replace("-", " ")}</span>}
                       {t.location && <code className="font-mono">{t.location}</code>}
                     </div>
+                    <p className="mt-1 pl-3.5 text-xs">
+                      <StateLabel state={ev.current ? "verified" : ev.observed ? "observed" : "declared"}>
+                        <span className={cn(ev.current ? "text-muted" : "text-warn")}>
+                          {ev.summary}
+                          {t.lastRun?.runs ? ` · ${t.lastRun.failures ? `${t.lastRun.failures} of ${t.lastRun.runs} recent runs failed` : `${t.lastRun.runs} recent runs, all passed`}` : ""}
+                          {ev.observed && !ev.fresh && ev.passing ? `, older than ${source.knowledge.maxAgeDays} days: no longer counts as evidence` : ""}
+                        </span>
+                      </StateLabel>
+                    </p>
+                    {(t.asserts.length > 0 || t.injects.length > 0) && (
+                      <p className="mt-1 pl-3.5 text-xs text-subtle">
+                        {t.asserts.length > 0 && (
+                          <>
+                            Asserts <span className="font-mono text-muted">{t.asserts.join(", ")}</span>
+                          </>
+                        )}
+                        {t.injects.length > 0 && (
+                          <>
+                            {t.asserts.length > 0 && " · "}Injects a real <span className="text-muted">{t.injects.join(", ")}</span> failure
+                          </>
+                        )}
+                      </p>
+                    )}
                     {t.note && <p className="mt-1 pl-3.5 text-xs leading-relaxed text-muted">{t.note}</p>}
                   </div>
                   <div className="flex flex-wrap content-start items-center gap-1">
@@ -276,7 +305,8 @@ export function VerifySection({ source, entity: e }: DossierContext): Block | nu
                     })}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </div>
         )}
@@ -287,25 +317,17 @@ export function VerifySection({ source, entity: e }: DossierContext): Block | nu
             </Eyebrow>
             <ul className="rounded-lg border border-line">
               {ep.interface!.scenarios.map((s) => {
-                const covering = source.graph.testsCovering(`${ep.id}#${s.id}`);
+                const c = source.knowledge.coverage(ep, s);
                 return (
                   <li key={s.id} className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 border-b border-line px-3 py-2 last:border-0 md:grid-cols-[3rem_14rem_minmax(0,1fr)]">
-                    <span className={cn("font-mono text-xs tabular-nums", s.status >= 500 ? "text-danger" : s.status >= 400 ? "text-warn" : "text-ok")}>{s.status}</span>
+                    <span className="flex items-center gap-2">
+                      <CoverageMeter coverage={c} />
+                    </span>
                     <Link href={`${ep.url}?scenario=${s.id}#interface`} className="text-[0.8125rem] text-fg hover:underline">
+                      <span className={cn("mr-1.5 font-mono text-2xs tabular-nums", s.status >= 500 ? "text-danger" : s.status >= 400 ? "text-warn" : "text-ok")}>{s.status}</span>
                       {s.label}
                     </Link>
-                    <span className="col-span-2 flex flex-wrap gap-1 md:col-span-1">
-                      {covering.length ? (
-                        covering.map(({ test, owner }) => (
-                          <Link key={test.id} href={`${owner.url}#test-${test.id}`} className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-fg">
-                            <span className={cn("size-1.5 rounded-full", statusTone[test.status])} aria-hidden />
-                            {test.name}
-                          </Link>
-                        ))
-                      ) : (
-                        <span className="text-xs text-warn">Not covered by any recorded test</span>
-                      )}
-                    </span>
+                    <span className={cn("col-span-2 text-xs leading-relaxed md:col-span-1", c.level <= 1 ? "text-warn" : "text-muted")}>{c.headline}</span>
                   </li>
                 );
               })}
@@ -386,6 +408,18 @@ export function EvolveSection({ source, entity: e, now }: DossierContext): Block
   if (!a && !facts.decisions.length && !operational) return null;
   const criteria = source.project.config.assessment.criteria;
   const ratio = (x: number, y: number) => (y ? `${x} of ${y}` : "—");
+  // Evidence a score cites that no longer holds: a test that went stale or started failing.
+  const weakened = (refs: string[]) =>
+    refs.flatMap((ref) => {
+      if (!ref.startsWith("test:")) return [];
+      const t = source.graph.tests.get(ref.slice(5));
+      if (!t || (t.test.status === "planned" && !t.test.lastRun)) return [];
+      const ev = source.knowledge.testEvidence(t.test, t.owner);
+      return ev.current ? [] : [`${t.test.name} ${ev.summary}.`];
+    });
+  const endpointsHere = e.interface ? [e] : e.incoming.filter((r) => r.type === "servedBy").map((r) => source.catalog.entities.get(r.source)!).filter((x) => x.interface);
+  const levels = endpointsHere.flatMap((ep) => ep.interface!.scenarios.map((sc) => source.knowledge.coverage(ep, sc)));
+  const behaviours = e.outgoing.filter((r) => r.failure || r.edge === "sync" || r.edge === "data").map((r) => source.knowledge.behaviour(r).state);
   return {
     id: "evolve",
     label: "Maturity",
@@ -425,7 +459,15 @@ export function EvolveSection({ source, entity: e, now }: DossierContext): Block
                           </div>
                         )}
                       </div>
-                      <p className="text-[0.8125rem] leading-relaxed text-muted">{s.note}</p>
+                      <div>
+                        <p className="text-[0.8125rem] leading-relaxed text-muted">{s.note}</p>
+                        {weakened(s.evidence).map((w) => (
+                          <p key={w} className="mt-1.5 flex items-start gap-1.5 text-xs text-warn">
+                            <StateDot state="unknown" className="mt-[3px]" />
+                            Weaker since the review: {w}
+                          </p>
+                        ))}
+                      </div>
                       <div className="flex flex-wrap content-start gap-1">
                         {s.evidence.length ? (
                           s.evidence.map((ref) => {
@@ -451,9 +493,10 @@ export function EvolveSection({ source, entity: e, now }: DossierContext): Block
               labelWidth="15rem"
               rows={[
                 { label: "Alerts with a runbook", value: ratio(facts.alertsWithRunbook, facts.alerts) },
-                { label: "Endpoint scenarios with a test", value: ratio(facts.scenariosCovered, facts.scenarios) },
+                { label: "Situations with asserted evidence", value: ratio(levels.filter((c) => c.level >= 3).length, levels.length) },
                 { label: "Response fields with known origin", value: ratio(facts.fieldsWithLineage, facts.fields) },
                 { label: "Dependencies with designed failure", value: ratio(facts.dependenciesWithBehaviour, facts.dependencies) },
+                { label: "… confirmed by a test, drill or incident", value: ratio(behaviours.filter((b) => b === "verified" || b === "observed").length, behaviours.length) },
                 { label: "Tests", value: facts.tests ? Object.entries(facts.testsByStatus).map(([k, n]) => `${n} ${k}`).join(" · ") : "—" },
                 { label: "Last verified", value: facts.daysSinceVerified === undefined ? "Never" : `${facts.daysSinceVerified} days ago` },
               ]}

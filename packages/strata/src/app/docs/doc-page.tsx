@@ -15,6 +15,7 @@ const KIND_LABEL: Record<string, string> = {
   reference: "Reference",
   runbook: "Runbook",
   decision: "Decision record",
+  incident: "Incident review",
   changelog: "Changelog",
   overview: "Overview",
 };

@@ -5,7 +5,9 @@ import { ContentError, errorLine } from "./errors";
 import { type Frontmatter, parseFrontmatter } from "./frontmatter";
 import { readContentFile, toRel, walk } from "./fs";
 import { loadGlossary, type Term } from "./glossary";
-import { buildGraph, type Graph } from "./graph";
+import { buildGraph, type Gap, type Graph } from "./graph";
+import { buildKnowledge, type Knowledge } from "./knowledge";
+import { knowledgeGaps } from "./knowledge-gaps";
 import { buildNavTree, flattenPages, type NavNode } from "./nav";
 import { extractStructure, type TextSection, type TocEntry } from "./structure";
 
@@ -33,6 +35,12 @@ export interface Source {
   catalog: Catalog;
   glossary: Term[];
   graph: Graph;
+  /** The date knowledge is judged against: config.asOf, STRATA_BUILD_DATE, or today. */
+  asOf: Date;
+  /** Provenance, evidence and coverage levels. */
+  knowledge: Knowledge;
+  /** Every knowledge gap: structural (graph) and evidential (knowledge). */
+  gaps(): Gap[];
   getDoc(slug: string[]): DocRecord | undefined;
   /** Resolves a docs-relative path such as "caching/expiration" to a document. */
   resolveDocPath(ref: string): DocRecord | undefined;
@@ -68,6 +76,11 @@ function loadDoc(contentRoot: string, docsDir: string, abs: string): DocRecord {
     bodyLineOffset,
     ...structure,
   };
+}
+
+const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
+function sortGaps(gaps: Gap[]) {
+  return gaps.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.subject.name.localeCompare(b.subject.name));
 }
 
 let cached: { key: string; source: Source } | null = null;
@@ -123,8 +136,16 @@ export function getSource(project: StrataProject): Source {
     project.config,
   );
 
+  const asOfText = project.config.asOf ?? process.env.STRATA_BUILD_DATE ?? new Date().toISOString().slice(0, 10);
+  const asOf = new Date(`${asOfText}T00:00:00Z`);
+  const knowledge = buildKnowledge(catalog, graph, project.config, asOf);
+  let gapCache: Gap[] | undefined;
+
   const source: Source = {
     project,
+    asOf,
+    knowledge,
+    gaps: () => (gapCache ??= sortGaps([...graph.gaps(asOf), ...knowledgeGaps(catalog, graph, knowledge, project.config)])),
     contentRoot,
     docs,
     home,

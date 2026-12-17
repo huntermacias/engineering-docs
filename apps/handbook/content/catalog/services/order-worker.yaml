@@ -9,5 +9,5 @@ relations:
   - { type: partOf, target: halden-commerce }
   - { type: consumes, target: order-events, failure: { onFailure: queue, behaviour: "Orders wait in placed status; events are retained for 7 days." } }
   - { type: calls, target: larkhaul, label: HTTPS, failure: { onFailure: degrade, timeoutMs: 5000, retries: 3, behaviour: "Orders wait in awaiting_label and are retried with backoff for 24 hours." } }
-  - { type: writesTo, target: orders-db, label: SQL }
+  - { type: writesTo, target: orders-db, label: SQL, failure: { onFailure: unknown, behaviour: "Not known whether a status update that fails after a label is bought is retried or lost. The commit order in the worker has never been reviewed." } }
   - { type: supports, target: order-fulfilment }

@@ -13,7 +13,7 @@ const isoDate = z
     return s;
   });
 
-export const docKinds = ["guide", "concept", "reference", "runbook", "decision", "changelog", "overview"] as const;
+export const docKinds = ["guide", "concept", "reference", "runbook", "decision", "incident", "changelog", "overview"] as const;
 
 export const frontmatterSchema = z
   .object({

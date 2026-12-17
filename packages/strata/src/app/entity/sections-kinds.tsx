@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { topologyFromCatalog } from "../../components/architecture/from-catalog";
 import { TopologyView } from "../../components/architecture/topology-view";
-import { type WorkbenchError, Workbench } from "../../components/endpoint/workbench";
+import { type WorkbenchCoverage, type WorkbenchError, Workbench } from "../../components/endpoint/workbench";
 import type { Entity } from "../../content/catalog";
 import { walkFields } from "../../content/graph";
+import { COVERAGE_LABELS } from "../../content/knowledge";
 import type { Source } from "../../content/source";
 import { cn } from "../../ui/cn";
 import type { Block } from "./block";
 import { EntityChip } from "./chip";
+import { SourceLine, StateDot, StateLabel } from "./evidence";
 import { type DossierContext, ImpactPath } from "./dossier";
 import { EditLink, Eyebrow, impactTone, Ledger, Method, preview, previewMap, Section, StatusCode } from "./parts";
 import { RefChip } from "./sections-ops";
@@ -115,8 +117,29 @@ function EndpointInterface({ ctx, index }: { ctx: DossierContext; index: number 
         .filter((x, i, all) => all.findIndex((y) => y.key === x.key) === i);
     }
   }
-  const coverage: Record<string, { name: string; url: string; status: string }[]> = {};
-  for (const s of api.scenarios) coverage[s.id] = source.graph.testsCovering(`${e.id}#${s.id}`).map(({ test, owner }) => ({ name: test.name, url: `${owner.url}#test-${test.id}`, status: test.status }));
+  const coverage: Record<string, WorkbenchCoverage> = {};
+  for (const s of api.scenarios) {
+    const c = source.knowledge.coverage(e, s);
+    coverage[s.id] = {
+      level: c.level,
+      max: c.max,
+      label: COVERAGE_LABELS[c.level]!,
+      headline: c.headline,
+      next: c.next,
+      caveats: c.caveats,
+      missing: c.missing,
+      tests: c.tests.map((t) => ({ name: t.test.name, url: `${t.owner.url}#test-${t.test.id}`, summary: t.summary, current: t.current })),
+    };
+  }
+  // A rule is verified when a current test asserts it.
+  const ruleEvidence = (ruleId: string) => {
+    for (const { test, owner } of source.graph.tests.values()) {
+      if (!test.asserts.includes(ruleId) || !test.covers.some((c) => c.startsWith(`${e.id}#`))) continue;
+      const ev = source.knowledge.testEvidence(test, owner);
+      if (ev.current) return { test, owner, ev };
+    }
+    return undefined;
+  };
 
   return (
     <Section
@@ -126,6 +149,7 @@ function EndpointInterface({ ctx, index }: { ctx: DossierContext; index: number 
       lead="Compose a request, pick a situation, and follow it through the system. Select any response field to see where its value comes from."
       actions={<EditLink source={source} file={e.file} line={e.lines.interface} />}
     >
+      <SourceLine section={source.knowledge.section(e, "interface")} />
       {spec.nodes.length > 1 && (
         <div className="mb-5">
           <TopologyView spec={spec} entityUrls={entityUrls} linkId={linkId} height={Math.min(360, 130 + spec.nodes.length * 26)} />
@@ -147,19 +171,35 @@ function EndpointInterface({ ctx, index }: { ctx: DossierContext; index: number 
           <div>
             <Eyebrow>Business rules</Eyebrow>
             <ul>
-              {api.rules.map((r) => (
-                <li key={r.id} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 border-b border-line py-2.5 last:border-0">
-                  <span className="font-mono text-xs text-subtle">{r.id}</span>
-                  <div className="text-[0.8125rem] leading-relaxed text-muted">
-                    {r.text}
-                    {r.at && source.catalog.entities.get(r.at) && (
-                      <span className="mt-1 block text-xs text-subtle">
-                        Enforced in <EntityChip entity={preview(source.catalog.entities.get(r.at)!)} plain />
+              {api.rules.map((r) => {
+                const proof = ruleEvidence(r.id);
+                return (
+                  <li key={r.id} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 border-b border-line py-2.5 last:border-0">
+                    <span className="font-mono text-xs text-subtle">{r.id}</span>
+                    <div className="text-[0.8125rem] leading-relaxed text-muted">
+                      {r.text}
+                      <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-subtle">
+                        {r.at && source.catalog.entities.get(r.at) && (
+                          <span>
+                            Enforced in <EntityChip entity={preview(source.catalog.entities.get(r.at)!)} plain />
+                          </span>
+                        )}
+                        {proof ? (
+                          <StateLabel state="verified">
+                            Asserted by{" "}
+                            <Link href={`${proof.owner.url}#test-${proof.test.id}`} className="text-muted underline decoration-[var(--border-strong)] underline-offset-2 hover:text-fg">
+                              {proof.test.name}
+                            </Link>
+                            , {proof.ev.summary}
+                          </StateLabel>
+                        ) : (
+                          <StateLabel state="declared">No current test asserts it</StateLabel>
+                        )}
                       </span>
-                    )}
-                  </div>
-                </li>
-              ))}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -255,9 +295,12 @@ function TableData({ ctx, index }: { ctx: DossierContext; index: number }) {
       }
       actions={<EditLink source={source} file={e.file} line={e.lines.columns} />}
     >
+      <SourceLine section={source.knowledge.section(e, "columns")} />
       <ul className="border-t border-line">
         {e.columns!.map((c) => {
           const usages = source.graph.lineageUsages.get(`${e.id}.${c.name}`) ?? [];
+          const drift = e.provenance.drift.filter((d) => d.path.startsWith(`columns[${c.name}].`));
+          const logicalRef = c.references && e.provenance.declared.has(`columns[${c.name}].references`);
           const ref = c.references ? source.catalog.entities.get(c.references.split(".")[0]!) : undefined;
           return (
             <li key={c.name} id={`col-${c.name}`} className="grid grid-cols-[minmax(0,1fr)] scroll-mt-28 gap-x-6 gap-y-1.5 border-b border-line py-3 md:grid-cols-[13rem_minmax(0,1fr)_minmax(0,1fr)]">
@@ -272,9 +315,17 @@ function TableData({ ctx, index }: { ctx: DossierContext; index: number }) {
               </div>
               <div className="text-[0.8125rem] leading-relaxed text-muted">
                 {c.description || <span className="text-subtle">No description.</span>}
+                {drift.map((d) => (
+                  <span key={d.path} className="mt-1.5 flex items-start gap-1.5 text-xs text-warn" data-drift>
+                    <StateDot state="unknown" className="mt-[3px]" />
+                    <span>
+                      Disputed: written as {d.path.split(".").at(-1)} {JSON.stringify(d.authored)}, but {d.origin.source} says {JSON.stringify(d.imported)}.
+                    </span>
+                  </span>
+                ))}
                 {ref && (
                   <span className="mt-1 block text-xs text-subtle">
-                    References{" "}
+                    {logicalRef ? "Logically references " : "References "}
                     <Link href={`${ref.url}#col-${c.references!.split(".")[1]}`} className="font-mono text-muted hover:text-fg">
                       {ref.name}.{c.references!.split(".")[1]}
                     </Link>

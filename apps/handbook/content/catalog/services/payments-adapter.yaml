@@ -10,6 +10,8 @@ fields: { language: Java, runtime: Kubernetes, tier: critical, repository: halde
 relations:
   - { type: partOf, target: halden-commerce }
   - { type: calls, target: brightvane, label: HTTPS, note: "Circuit breaker opens at 50% errors over 20 requests.", failure: { onFailure: fail, timeoutMs: 1400, retries: 0, behaviour: "Returns UNAVAILABLE; checkout maps it to 503 PAYMENT_PROVIDER_UNAVAILABLE.", circuitBreaker: "Opens at 50% errors over 20 requests; half-open after 30 s.", error: payment-provider-unavailable } }
+attestations:
+  - { claim: "failure:brightvane", method: drill, by: Payments, on: 2026-12-03, record: "doc:operations/runbooks/payment-provider-outage", scope: "staging, provider stub returning 503 and 3 s latency", caveat: "breaker half-open timing not checked" }
 signals:
   - { id: brightvane-latency, kind: metric, title: "Provider latency", query: "histogram_quantile(0.95, sum by (le) (rate(brightvane_request_seconds_bucket[5m])))", language: PromQL }
   - { id: brightvane-circuit-open, diagnoses: [payment-provider-unavailable] }
