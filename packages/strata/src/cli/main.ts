@@ -27,6 +27,19 @@ const HELP = `strata <command>
   explain <entity-id> [<path>]
       Show where an entity's facts come from: declared, imported, drift.
 
+  new experiment <id> [--tests claim:<entity>#<claim>]... [--kind <kind>]
+                 [--question <text>] [--owner <team>]
+      Scaffold a planned experiment under content/catalog/experiments/.
+
+  record <experiment> --env <local|ci|staging|production> [--version <v>]
+         [--commit <sha>] [--k6 summary.json] [--queries <n>]
+         [--result key=value]... [--condition key=value]...
+         [--verdict <claim>=<supports|contradicts|inconclusive>[:note]]...
+         [--id <run-id>] [--date YYYY-MM-DD] [--synthetic] [--dry-run]
+      Write an append-only run record under content/evidence/<experiment>/.
+      Reads k6 --summary-export files; any other tool can write the same
+      JSON format directly.
+
 Run from the directory that holds strata.config.tsx, or pass --project <dir>.`;
 
 export async function loadProject(dir: string): Promise<StrataProject> {
@@ -73,6 +86,20 @@ export async function main(argv: string[]): Promise<number> {
       const out = flag(args, "--out");
       if (out) fs.writeFileSync(out, text);
       else process.stdout.write(text);
+      return 0;
+    }
+    if (command === "new") {
+      if (args[0] !== "experiment") {
+        console.error('Only "strata new experiment <id>" exists so far.');
+        return 1;
+      }
+      const { newExperiment } = await import("./experiment");
+      console.log(newExperiment(project, args.slice(1)));
+      return 0;
+    }
+    if (command === "record") {
+      const { recordRun } = await import("./experiment");
+      console.log(recordRun(project, args));
       return 0;
     }
     if (command === "impact") {

@@ -63,6 +63,18 @@ export interface EntityJson {
   tests: { id: string; name: string; kind: string; status: string; covers: string[]; asserts: string[]; injects: string[] }[];
   /** For operational entities: what fails, degrades or is delayed when this entity fails. */
   failureImpact?: { id: string; state: string; assumed: boolean }[];
+  /** The version that runs now (fields.version), which evidence is compared against. */
+  version?: string;
+  /** Declared claims with what the evidence says, including records about earlier wordings. */
+  claims?: ClaimJson[];
+}
+
+export interface ClaimJson {
+  id: string;
+  kind: string;
+  text: string;
+  state: string;
+  evidence: { record: string; verdict: string; on: string; version?: string; environment?: string; synthetic: boolean }[];
 }
 
 const byKey = <T>(xs: T[], key: (x: T) => string) => [...xs].sort((a, b) => key(a).localeCompare(key(b)));
@@ -111,6 +123,19 @@ export function exportModel(source: Source): ModelJson {
         (t) => t.id,
       ),
       failureImpact: operational && e.incoming.length ? byKey(source.graph.impact(id).filter((n) => n.id !== id).map((n) => ({ id: n.id, state: n.state, assumed: n.assumed })), (n) => n.id) : undefined,
+      version: typeof e.fields.version === "string" ? e.fields.version : undefined,
+      claims: e.claims.length
+        ? byKey(
+            source.knowledge.claims(e).map((c) => ({
+              id: c.id,
+              kind: c.kind,
+              text: c.text,
+              state: c.state,
+              evidence: [...c.earlier, ...c.current].map((r) => ({ record: r.record ?? `${r.method}:${r.on}`, verdict: r.verdict, on: r.on, version: r.version, environment: r.environment, synthetic: r.synthetic })),
+            })),
+            (c) => c.id,
+          )
+        : undefined,
     };
   }
   return {

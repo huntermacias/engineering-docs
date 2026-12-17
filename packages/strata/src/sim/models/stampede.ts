@@ -385,7 +385,7 @@ export function simulateStampede(input: Partial<StampedeParams> = {}): StampedeR
 
 /** One line per strategy: what it changes, and what it does not. Shown beside the simulation. */
 export const STRATEGY_NOTES: Record<StampedeStrategy, { label: string; does: string; doesNot: string }> = {
-  none: { label: "No coordination", does: "Every miss loads and writes the key.", doesNot: "Anything about duplicates: every request that misses during the load queries the database." },
+  none: { label: "No coordination", does: "Every miss loads and writes the key.", doesNot: "Protect the database: every request that misses while the load runs queries it." },
   "ttl-jitter": { label: "TTL jitter", does: "Spreads expiry across many keys written at the same moment.", doesNot: "Help a single popular key: one key still expires once, and every request in that window misses." },
   "local-lock": { label: "JVM-local lock", does: "Serializes the whole method per instance, so one request loads and the rest find the entry.", doesNot: "Coordinate across instances, and it makes every hit wait behind the lock too." },
   "double-checked": { label: "Double-checked lookup", does: "Locks only on a miss, then reads the cache again before loading. Hits stay lock-free.", doesNot: "Coordinate across instances: each instance still loads once." },

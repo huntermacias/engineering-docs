@@ -9,6 +9,8 @@ import { EntityChip } from "../entity/chip";
 import { CoverageMeter, StateDot, StateLabel } from "../entity/evidence";
 import { editHref, formatDate, preview } from "../entity/parts";
 import { HealthList } from "./health-list";
+import { HealthQuestions } from "./health-questions";
+import { knowledgeQuestions } from "../../content/knowledge-questions";
 
 const TIER_RANK: Record<string, number> = { critical: 0, important: 1, supporting: 2 };
 
@@ -64,12 +66,16 @@ export function HealthPage({ source }: { source: Source }) {
         <p className="font-mono text-2xs text-subtle">Health · as of {formatDate(k.asOf.toISOString().slice(0, 10))}</p>
         <h1 className="mt-2 text-[2.125rem] font-semibold leading-[1.1] tracking-[-0.026em]">Knowledge health</h1>
         <p className="mt-4 text-[1.0625rem] leading-relaxed text-muted">
-          How much of what Strata shows rests on more than someone's word. A link to a test is a claim; a recent passing run that checks what makes a situation distinct is evidence. Everything below is recomputed on every build, and each gap names the file to change.
+          What we know, what we only think we know, and what to look at next. A link to a test is a claim; a recent passing run that checks what makes a situation distinct is evidence. Everything here is recomputed on every build, and each item names where to act.
         </p>
       </header>
 
+      <HealthQuestions q={knowledgeQuestions(source.catalog, source.project.config, k)} />
+
+      <h2 className="mt-20 border-t border-line-strong pt-6 text-[0.8125rem] font-medium text-subtle">The detail behind the answers</h2>
+
       {/* Sources */}
-      <section aria-labelledby="h-sources" className="mt-12">
+      <section aria-labelledby="h-sources" className="mt-6">
         <SectionHead id="h-sources" title="Where the knowledge comes from" meta={`${derivedTotal} facts imported · ${declared} written`} />
         <table className="w-full text-[0.8125rem]">
           <thead className="sr-only">
@@ -144,13 +150,21 @@ export function HealthPage({ source }: { source: Source }) {
               <span className="pt-1">
                 <CoverageMeter coverage={coverage} />
               </span>
-              <Link href={`${endpoint.url}?scenario=${scenario.id}#interface`} className="min-w-0 self-start text-[0.8125rem] text-fg hover:underline">
+              <Link href={endpoint.interface!.pipeline.some((x) => x.data || x.cache) ? `${endpoint.url}lifecycle/?situation=${scenario.id}` : `${endpoint.url}?scenario=${scenario.id}#interface`} className="min-w-0 self-start text-[0.8125rem] text-fg hover:underline">
                 <span className="truncate">{scenario.label}</span>
                 <span className="block truncate text-2xs text-subtle">{endpoint.name}</span>
               </Link>
               <p className="col-start-2 text-[0.8125rem] leading-relaxed text-muted md:col-start-auto">
                 {coverage.headline}
                 {coverage.caveats.length > 0 && <span className="block text-xs text-warn">{coverage.caveats.join(" ")}</span>}
+                {scenario.experiment && source.catalog.entities.get(scenario.experiment) && (
+                  <span className="block text-xs text-subtle">
+                    One request cannot test it. Investigated in{" "}
+                    <Link href={source.catalog.entities.get(scenario.experiment)!.url} className="text-muted underline decoration-[var(--border-strong)] underline-offset-2 hover:text-fg">
+                      {source.catalog.entities.get(scenario.experiment)!.name}
+                    </Link>
+                  </span>
+                )}
               </p>
             </li>
           ))}

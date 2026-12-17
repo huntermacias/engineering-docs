@@ -11,7 +11,7 @@ export interface Change {
   id: string;
   entity: string;
   /** What kind of thing changed. */
-  subject: "entity" | "column" | "field" | "param" | "scenario" | "error" | "rule" | "relation" | "failure" | "signal" | "test" | "owner";
+  subject: "entity" | "column" | "field" | "param" | "scenario" | "error" | "rule" | "relation" | "failure" | "signal" | "test" | "owner" | "claim" | "version";
   kind: "added" | "removed" | "changed" | "renamed";
   /** Column name, field path, param name, rule id, relation target… */
   key: string;
@@ -55,6 +55,7 @@ export function diffModels(base: ModelJson, head: ModelJson): Change[] {
     }
     if (!a || !b) continue;
     if (a.owner !== b.owner) push({ entity: id, subject: "owner", kind: "changed", key: "owner", before: a.owner, after: b.owner, severity: "info", summary: `Owner of ${b.name} changes from ${a.owner ?? "nobody"} to ${b.owner ?? "nobody"}.` });
+    diffKnowledge(a, b, push);
     columns(a, b, push);
     iface(a, b, push);
     relations(a, b, push, (x) => name(head, x));
@@ -156,5 +157,48 @@ function relations(a: EntityJson, b: EntityJson, push: Push, name: (id: string) 
     if (p.onFailure !== q.onFailure) push({ entity: a.id, subject: "failure", kind: "changed", key: k, before: p.onFailure, after: q.onFailure, severity: "behaviour", summary: `When ${name(q.target)} fails, ${b.name} now ${q.onFailure ?? "does something unrecorded"} instead of ${p.onFailure ?? "something unrecorded"}.` });
     else if (p.timeoutMs !== q.timeoutMs) push({ entity: a.id, subject: "failure", kind: "changed", key: k, before: p.timeoutMs, after: q.timeoutMs, severity: "info", summary: `Timeout of ${b.name} → ${name(q.target)} changes from ${p.timeoutMs ?? "unset"} to ${q.timeoutMs ?? "unset"} ms.` });
     else if (p.error !== q.error) push({ entity: a.id, subject: "failure", kind: "changed", key: k, severity: "behaviour", summary: `Callers of ${b.name} see ${q.error ?? "no specific error"} instead of ${p.error ?? "no specific error"} when ${name(q.target)} fails.` });
+  }
+}
+
+const STATE_WORD: Record<string, string> = { supported: "supported", contradicted: "contradicted", untested: "untested", inconclusive: "unsettled" };
+
+/** Claims, their evidence and the running version: the knowledge a change can strengthen or undermine. */
+function diffKnowledge(a: EntityJson, b: EntityJson, push: (c: Omit<Change, "id">) => void) {
+  const c = compare(a.claims, b.claims, (x) => x.id);
+  for (const k of c.added) push({ entity: b.id, subject: "claim", kind: "added", key: k, severity: "info", summary: `New claim on ${b.name}: “${c.after.get(k)!.text}” (${STATE_WORD[c.after.get(k)!.state]}).` });
+  for (const k of c.removed) push({ entity: b.id, subject: "claim", kind: "removed", key: k, severity: "behaviour", summary: `Claim “${c.before.get(k)!.text}” removed from ${b.name}. Whoever relied on it loses the statement and its evidence.` });
+  for (const k of c.changed) {
+    const x = c.before.get(k)!;
+    const y = c.after.get(k)!;
+    if (x.text !== y.text) push({ entity: b.id, subject: "claim", kind: "changed", key: k, before: x.text, after: y.text, severity: "behaviour", summary: `Claim ${k} of ${b.name} is reworded to “${y.text}”. Earlier evidence now applies to the old wording.` });
+    if (x.state !== y.state)
+      push({
+        entity: b.id,
+        subject: "claim",
+        kind: "changed",
+        key: `${k}:state`,
+        before: x.state,
+        after: y.state,
+        severity: y.state === "contradicted" || x.state === "supported" ? "behaviour" : "info",
+        summary: `Claim ${k} of ${b.name} goes from ${STATE_WORD[x.state]} to ${STATE_WORD[y.state]}${y.evidence.at(-1) ? ` (${y.evidence.at(-1)!.record}${y.evidence.at(-1)!.synthetic ? ", synthetic" : ""})` : ""}.`,
+      });
+    const seen = new Set(x.evidence.map((r) => r.record));
+    for (const r of y.evidence.filter((r) => !seen.has(r.record)))
+      push({ entity: b.id, subject: "claim", kind: "added", key: `${k}:${r.record}`, severity: r.verdict === "contradicts" ? "behaviour" : "info", summary: `New evidence on claim ${k} of ${b.name}: ${r.record} ${r.verdict === "supports" ? "supports" : r.verdict === "contradicts" ? "contradicts" : "does not settle"} it${r.environment ? ` (${r.environment}${r.version ? `, ${r.version}` : ""})` : ""}${r.synthetic ? ", synthetic record" : ""}.` });
+  }
+  if (a.version !== b.version && b.version) {
+    const resting = (b.claims ?? []).filter((x) => x.state === "supported" && x.evidence.filter((r) => r.verdict === "supports").at(-1)?.version !== b.version);
+    push({
+      entity: b.id,
+      subject: "version",
+      kind: "changed",
+      key: "version",
+      before: a.version,
+      after: b.version,
+      severity: resting.length ? "behaviour" : "info",
+      summary: resting.length
+        ? `${b.name} moves from ${a.version ?? "an unrecorded version"} to ${b.version}. ${resting.length} supported claim${resting.length === 1 ? " now rests" : "s now rest"} on evidence from an earlier version: ${resting.map((x) => x.id).join(", ")}.`
+        : `${b.name} moves from ${a.version ?? "an unrecorded version"} to ${b.version}.`,
+    });
   }
 }

@@ -14,7 +14,7 @@ const signalIcon = { dashboard: LayoutDashboard, logs: FileSearch, trace: Waypoi
 
 export function RefChip({ source, r }: { source: Source; r: ResolvedRef }) {
   if (r.kind === "entity") return <EntityChip entity={preview(r.entity)} />;
-  const icon = r.kind === "doc" ? "file" : r.kind === "test" ? "flask" : r.kind === "signal" ? "activity" : "route";
+  const icon = ({ doc: "file", test: "checklist", signal: "activity", part: "code", key: "layers", claim: "target", run: "flask" } as Record<string, string>)[r.kind] ?? "route";
   return (
     <Link href={r.url} className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-line bg-raised px-1.5 py-0.5 align-middle text-[0.78rem] leading-5 text-fg transition-colors hover:border-line-strong hover:bg-hover">
       <Icon name={icon} size={12} className="shrink-0 text-subtle" />

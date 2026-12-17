@@ -123,6 +123,10 @@ function reachOf(c: Change, base: ModelJson, head: ModelJson): Reach {
       } else if (c.key === "route") reach.endpoints = [c.entity];
       break;
     }
+    case "claim":
+    case "version":
+      reach.endpoints = endpointsServedBy(m, c.entity);
+      break;
     case "signal":
     case "owner":
     case "test":
@@ -175,7 +179,7 @@ export function formatImpactMarkdown(report: ImpactReport, model: ModelJson, opt
 
   for (const c of report.changes.filter((x) => x.severity !== "info")) {
     const r = c.reach;
-    lines.push(`#### ${c.severity === "breaking" ? "Breaking" : "Behaviour"}: ${c.summary}`, "");
+    lines.push(`#### ${c.severity === "breaking" ? "Breaking" : c.subject === "claim" || c.subject === "version" ? "Knowledge" : "Behaviour"}: ${c.summary}`, "");
     if (r.fields.length) lines.push(`- **Response fields that read it:** ${r.fields.map((f) => `${link(f.endpoint)} › \`${f.path}\``).join(", ")}`);
     else if (r.endpoints.length) lines.push(`- **Endpoints:** ${r.endpoints.map(link).join(", ")}`);
     if (r.failure.length) lines.push(`- **Under that failure:** ${r.failure.map((f) => `${name(f.id)} ${f.before ?? "unaffected"} → ${f.after ?? "unaffected"}`).join(", ")}`);

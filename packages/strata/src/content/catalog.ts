@@ -56,7 +56,7 @@ export const entitySchema = z
     /** Implementation boundaries inside the component. */
     anatomy: anatomySchema.optional(),
     /** For caches: the keys it holds and who reads and writes them. */
-    keys: z.array(cacheKeySchema).optional(),
+    keys: z.array(cacheKeySchema).default([]),
     /** Checkable statements people rely on. */
     claims: z.array(claimSchema).default([]),
     /** For experiment entities. */

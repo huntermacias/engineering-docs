@@ -1,3 +1,4 @@
+import { ArrowRight, Footprints } from "lucide-react";
 import Link from "next/link";
 import { topologyFromCatalog } from "../../components/architecture/from-catalog";
 import { TopologyView } from "../../components/architecture/topology-view";
@@ -13,6 +14,7 @@ import { SourceLine, StateDot, StateLabel } from "./evidence";
 import { type DossierContext, ImpactPath } from "./dossier";
 import { EditLink, Eyebrow, impactTone, Ledger, Method, preview, previewMap, Section, StatusCode } from "./parts";
 import { RefChip } from "./sections-ops";
+import { hasLifecycle } from "../lifecycle/lifecycle-page";
 
 function storedIn(source: Source, e: Entity) {
   const r = e.outgoing.find((x) => x.type === "storedIn");
@@ -150,6 +152,19 @@ function EndpointInterface({ ctx, index }: { ctx: DossierContext; index: number 
       actions={<EditLink source={source} file={e.file} line={e.lines.interface} />}
     >
       <SourceLine section={source.knowledge.section(e, "interface")} />
+      {hasLifecycle(e) && (
+        <Link href={`${e.url}lifecycle/`} className="group mb-5 flex items-center gap-3 rounded-lg border border-line px-4 py-3 transition-colors hover:border-line-strong hover:bg-hover">
+          <Footprints size={16} className="shrink-0 text-subtle" aria-hidden />
+          <span className="min-w-0 flex-1 text-[0.8125rem] leading-relaxed">
+            <span className="font-medium text-fg">Step through what happens to one request</span>
+            <span className="block text-muted">
+              {api.scenarios.length} situations, from a warm cache to {api.scenarios.filter((s) => s.group === "failure" || s.failureOf).length ? "dependency failures" : "edge cases"}
+              {api.scenarios.some((s) => s.group === "load") ? " and concurrent load" : ""}: the data at every step, cache state before and after, and what was recorded versus predicted.
+            </span>
+          </span>
+          <ArrowRight size={14} className="shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" aria-hidden />
+        </Link>
+      )}
       {spec.nodes.length > 1 && (
         <div className="mb-5">
           <TopologyView spec={spec} entityUrls={entityUrls} linkId={linkId} height={Math.min(360, 130 + spec.nodes.length * 26)} />

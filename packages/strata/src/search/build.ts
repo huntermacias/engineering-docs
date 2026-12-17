@@ -62,7 +62,7 @@ export function buildSearchRecords(source: Source): SearchRecord[] {
       badge: e.typeConfig.label,
       ident: e.error?.code ?? e.id,
       keywords: [e.id, e.error?.code ?? "", e.interface ? `${e.interface.method} ${e.interface.path}` : "", ...e.tags, e.owner ?? "", fieldText].join(" "),
-      text: e.summary,
+      text: e.experiment ? `${e.experiment.question} ${e.summary ?? ""}` : e.summary,
     });
   }
 
@@ -112,6 +112,19 @@ export function buildSearchRecords(source: Source): SearchRecord[] {
     }
     for (const c of e.develop?.config ?? []) {
       fact({ id: `${e.url}#config-${c.key}`, title: c.key, url: `${e.url}#develop`, location: `${e.name} › configuration`, badge: "Config", ident: c.key, text: c.description });
+    }
+    for (const c of e.claims) {
+      const st = source.knowledge.claim(`claim:${e.id}#${c.id}`);
+      fact({ id: `${e.url}#claim-${c.id}`, title: c.text, url: `${e.url}#claim-${c.id}`, location: `${e.name} › claim`, badge: st ? `Claim, ${st.state}` : "Claim", ident: c.id, keywords: c.kind, text: c.revisions.map((r) => r.text).join(" ") });
+    }
+    for (const k of e.keys) {
+      fact({ id: `${e.url}#key-${k.id}`, title: k.pattern, url: `${e.url}#key-${k.id}`, location: `${e.name} › cache key`, badge: "Cache key", ident: k.pattern, keywords: [k.type, k.ttl].join(" "), text: `${k.encoding}. ${k.invalidation}` });
+    }
+    for (const p of e.anatomy?.parts ?? []) {
+      fact({ id: `${e.url}#part-${p.id}`, title: p.name, url: `${e.url}#part-${p.id}`, location: `${e.name} › ${p.kind}`, badge: "Code", ident: p.name, keywords: p.file ?? "", text: p.does });
+    }
+    for (const run of e.runs) {
+      fact({ id: `${e.url}#run-${run.id}`, title: `Run ${run.id}`, url: `${e.url}#run-${run.id}`, location: `${e.name} › run`, badge: run.synthetic ? "Run, synthetic" : "Run", ident: run.id, keywords: [run.environment.kind, run.subject.version ?? ""].join(" "), text: run.outcome.map((o) => `${o.verdict} ${o.claim}. ${o.note ?? ""}`).join(" ") });
     }
     for (const t of e.verification?.tests ?? []) {
       fact({ id: `${e.url}#test-${t.id}`, title: t.name, url: `${e.url}#verify`, location: `${e.name} › ${t.kind} test`, badge: "Test", ident: t.id, keywords: t.location ?? "", text: t.note ?? "" });

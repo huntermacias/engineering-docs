@@ -157,3 +157,35 @@ describe("run validation", () => {
     expect(() => project({ "catalog/burst.yaml": experiment.replace('"claim:lists#failure:db"', '"db"') })).toThrow(/not a claim/);
   });
 });
+
+describe("knowledge changes in impact", () => {
+  it("reports a version bump that leaves supported claims resting on older evidence", async () => {
+    const { exportModel } = await import("../src/model/export");
+    const { diffModels } = await import("../src/model/diff");
+    const runFile = { "evidence/burst/a.json": run("a", "2026-12-14", "supports") };
+    const base = exportModel(project({ "catalog/lists.yaml": svc("1.1"), ...runFile }));
+    const head = exportModel(project({ "catalog/lists.yaml": svc("1.2"), ...runFile }));
+    const v = diffModels(base, head).find((c) => c.subject === "version")!;
+    expect(v.severity).toBe("behaviour");
+    expect(v.summary).toMatch(/coalesced/);
+  });
+
+  it("reports a new contradicting run as a change of claim state", async () => {
+    const { exportModel } = await import("../src/model/export");
+    const { diffModels } = await import("../src/model/diff");
+    const a = run("a", "2026-12-14", "supports", { subject: { entity: "lists", version: "1.2" } });
+    const base = exportModel(project({ "evidence/burst/a.json": a }));
+    const head = exportModel(project({ "evidence/burst/a.json": a, "evidence/burst/b.json": run("b", "2026-12-15", "contradicts") }));
+    const changes = diffModels(base, head).filter((c) => c.subject === "claim");
+    expect(changes.find((c) => c.key === "coalesced:state")).toMatchObject({ before: "supported", after: "contradicted", severity: "behaviour" });
+    expect(changes.some((c) => c.key === "coalesced:run:burst/b")).toBe(true);
+  });
+});
+
+describe("strata record", () => {
+  it("reads a k6 summary into the experiment's measures", async () => {
+    const { fromK6 } = await import("../src/cli/experiment");
+    const r = fromK6({ metrics: { http_reqs: { count: 100 }, http_req_duration: { med: 509.84, "p(95)": 548.7 }, http_req_failed: { passes: 2, fails: 98 } } });
+    expect(r.results).toEqual({ requests: 100, p50_ms: 509.8, p95_ms: 548.7, errors: 2 });
+  });
+});

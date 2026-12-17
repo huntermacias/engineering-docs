@@ -143,16 +143,17 @@ export function claimStatus(entity: Entity, claim: { id: string; text: string; k
   const age = supporting.length ? days(asOf, supporting.at(-1)!.on) : undefined;
   const aged = state === "supported" && age !== undefined && age > maxAgeDays ? age : undefined;
   const onlyLocal = supporting.length > 0 && supporting.every((r) => r.environment === "local" || r.environment === "ci");
-  const where = (r: EvidenceRecord) => [r.environment, r.scope].filter(Boolean).join(", ");
+  const where = (r: EvidenceRecord) => r.environment ?? r.scope ?? "";
+  const when = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const headline =
     state === "untested"
       ? earlier.length
         ? "Reworded after earlier evidence; the current wording has not been checked."
         : "Nobody has checked this."
       : state === "contradicted"
-        ? `Contradicted by ${latest!.experiment ? `a run of “${latest!.experiment.name}”` : `a ${latest!.method}`} on ${latest!.on}${where(latest!) ? ` (${where(latest!)})` : ""}.`
+        ? `Contradicted by ${latest!.experiment ? `a run of “${latest!.experiment.name}”` : `a ${latest!.method}`} on ${when(latest!.on)}${where(latest!) ? ` (${where(latest!)})` : ""}.`
         : state === "supported"
-          ? `Supported by ${latest!.experiment ? "a recorded run" : `a ${latest!.method}`} on ${latest!.on}${where(latest!) ? ` (${where(latest!)})` : ""}.`
+          ? `Supported by ${latest!.experiment ? "a recorded run" : `a ${latest!.method}`} on ${when(latest!.on)}${where(latest!) ? ` (${where(latest!)})` : ""}.`
           : "Checked, but the result did not settle it.";
   return { ref: `claim:${entity.id}#${claim.id}`, entity: entity.id, id: claim.id, text: claim.text, kind: claim.kind ?? "behaviour", state, latest, current, earlier, revisions, versionDrift, aged, onlyLocal, headline };
 }

@@ -7,13 +7,16 @@ import type { Source } from "../../content/source";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/icon";
 import { EntityNeighbourhood } from "../catalog/neighbourhood";
+import { ExperimentPage } from "../experiment/experiment-page";
 import type { Block } from "./block";
 import { EntityChip } from "./chip";
 import { StateLabel } from "./evidence";
+import { experimentsTesting } from "./claims";
 import { type Lens, LensRail } from "./lens-rail";
 import { daysAgo, EditLink, Eyebrow, formatDate, impactTone, Ledger, onFailureLabel, preview, Section } from "./parts";
 import { CapabilitySections, DataSection, ErrorSections, InterfaceSection } from "./sections-kinds";
 import { DevelopSection, EvolveSection, OperateSection, VerifySection } from "./sections-ops";
+import { AnatomySection, CacheKeysSection, ClaimsSection } from "./sections-knowledge";
 
 export interface DossierContext {
   source: Source;
@@ -62,6 +65,7 @@ export function capabilitiesOf(source: Source, e: Entity): { capability: Entity;
 }
 
 export function Dossier({ source, entity }: { source: Source; entity: Entity }) {
+  if (entity.experiment) return <ExperimentPage source={source} entity={entity} />;
   const now = source.asOf;
   const gaps = source.gaps().filter((g) => g.subject.url === entity.url);
   const ctx: DossierContext = { source, entity, gaps, now };
@@ -78,6 +82,10 @@ export function Dossier({ source, entity }: { source: Source; entity: Entity }) 
 
   const data = DataSection(ctx);
   if (data) blocks.push(data);
+  const keys = CacheKeysSection(ctx);
+  if (keys) blocks.push(keys);
+  const anatomy = AnatomySection(ctx);
+  if (anatomy) blocks.push(anatomy);
 
   if (deps.out.length || deps.in.length) {
     blocks.push({
@@ -93,6 +101,9 @@ export function Dossier({ source, entity }: { source: Source; entity: Entity }) 
     const impact = source.graph.impact(entity.id).filter((n) => n.id !== entity.id);
     if (impact.length) blocks.push({ id: "failure", label: "If it fails", meta: String(impact.filter((n) => n.state !== "contained").length), render: (i) => <FailureSection ctx={ctx} index={i} impact={impact} /> });
   }
+
+  const claims = ClaimsSection(ctx);
+  if (claims) blocks.push(claims);
 
   const operate = OperateSection(ctx);
   if (operate) blocks.push({ ...operate, gapCategories: ["observability"] });
@@ -133,7 +144,7 @@ export function Dossier({ source, entity }: { source: Source; entity: Entity }) 
   );
 }
 
-function DossierHeader({ ctx }: { ctx: DossierContext }) {
+export function DossierHeader({ ctx }: { ctx: DossierContext }) {
   const { source, entity: e, now } = ctx;
   const caps = capabilitiesOf(source, e);
   const oncall = e.fields.oncall;
@@ -194,7 +205,7 @@ function DossierHeader({ ctx }: { ctx: DossierContext }) {
             <span className="capitalize text-fg">{String(tier)}</span>
           </span>
         )}
-        <span className={cn(stale ? "text-warn" : age === undefined ? "text-subtle" : "text-fg")}>
+        {!e.experiment && <span className={cn(stale ? "text-warn" : age === undefined ? "text-subtle" : "text-fg")}>
           <span className="text-subtle">Verified </span>
           {e.lastVerified ? (
             <time dateTime={e.lastVerified} title={formatDate(e.lastVerified)}>
@@ -203,7 +214,7 @@ function DossierHeader({ ctx }: { ctx: DossierContext }) {
           ) : (
             "never"
           )}
-        </span>
+        </span>}
         <span className="ml-auto">
           <EditLink source={source} file={e.file} line={e.lines._start} label={e.file.replace(/^content\//, "")} />
         </span>
@@ -310,7 +321,7 @@ function RelationRow({ source, r, direction }: { source: Source; r: Relation; di
   const f = r.failure;
   const err = f?.error ? source.catalog.entities.get(f.error) : undefined;
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1.5 border-b border-line py-3 last:border-0 md:grid-cols-[15rem_minmax(0,1fr)]">
+    <li id={direction === "out" ? `claim-failure-${r.target}` : undefined} className="scroll-mt-28 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1.5 border-b border-line py-3 last:border-0 md:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs text-subtle">{r.label}</span>
         <span>
@@ -351,6 +362,7 @@ function RelationRow({ source, r, direction }: { source: Source; r: Relation; di
 function BehaviourEvidenceLine({ source, r }: { source: Source; r: Relation }) {
   const b = source.knowledge.behaviour(r);
   if (b.state === "assumed") return null; // already said above
+  const investigations = experimentsTesting(source, `claim:${r.source}#failure:${r.target}`).filter((x) => x.experiment!.status !== "concluded");
   return (
     <div className="mt-1.5 text-xs text-subtle">
       <StateLabel state={b.state}>
@@ -362,6 +374,14 @@ function BehaviourEvidenceLine({ source, r }: { source: Source; r: Relation }) {
             <li key={ev.label}>
               {ev.label}
               {ev.date && <span> · {formatDate(ev.date)}</span>}
+              {ev.ref?.startsWith("run:") && source.graph.resolve(ev.ref) && (
+                <>
+                  {" · "}
+                  <Link href={source.graph.resolve(ev.ref)!.url} className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-fg">
+                    run
+                  </Link>
+                </>
+              )}
               {ev.ref?.startsWith("doc:") && source.resolveDocPath(ev.ref.slice(4)) && (
                 <>
                   {" · "}
@@ -373,6 +393,20 @@ function BehaviourEvidenceLine({ source, r }: { source: Source; r: Relation }) {
             </li>
           ))}
         </ul>
+      )}
+      {investigations.length > 0 && (
+        <p className="mt-1 pl-[17px]">
+          Being investigated:{" "}
+          {investigations.map((x, i) => (
+            <span key={x.id}>
+              {i > 0 && ", "}
+              <Link href={x.url} className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-fg">
+                {x.name}
+              </Link>{" "}
+              ({x.experiment!.status})
+            </span>
+          ))}
+        </p>
       )}
     </div>
   );

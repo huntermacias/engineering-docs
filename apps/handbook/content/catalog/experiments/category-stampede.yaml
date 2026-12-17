@@ -3,7 +3,6 @@ type: experiment
 name: Do concurrent misses on the category list coalesce?
 summary: A burst of requests against an empty cache, counting how many reach the database. Run before and after single flight was added, then across replicas.
 owner: Catalog Platform
-lifecycle: production
 tags: [cache, concurrency, synthetic]
 experiment:
   kind: concurrency

@@ -494,7 +494,7 @@ const variable = z
 
 export const experimentSchema = z
   .object({
-    kind: z.enum(["functional", "integration", "performance", "drill", "configuration", "database", "cache", "concurrency", "architecture", "exploratory"]),
+    kind: z.enum(["functional", "integration", "performance", "drill", "configuration", "database", "cache", "concurrency", "consistency", "resilience", "architecture", "exploratory"]),
     status: z.enum(["planned", "active", "concluded"]).default("active"),
     question: z.string(),
     hypothesis: z.string(),

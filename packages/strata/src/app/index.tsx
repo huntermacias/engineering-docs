@@ -9,6 +9,8 @@ import { SearchProvider } from "../search/dialog";
 import { CatalogIndexPage, CatalogTypePage } from "./catalog/pages";
 import { Dossier } from "./entity/dossier";
 import { HealthPage } from "./health/health-page";
+import { ExperimentsIndex, experimentsOf } from "./experiment/experiments-index";
+import { hasLifecycle, LifecyclePage } from "./lifecycle/lifecycle-page";
 import { ImpactPage } from "./impact/impact-page";
 import { DocPage } from "./docs/doc-page";
 import { GlossaryPage } from "./glossary";
@@ -25,8 +27,10 @@ type Route =
   | { kind: "catalog" }
   | { kind: "catalog-type"; type: string }
   | { kind: "entity"; type: string; id: string }
+  | { kind: "lifecycle"; type: string; id: string }
   | { kind: "glossary" }
   | { kind: "impact" }
+  | { kind: "experiments" }
   | { kind: "health" };
 
 function routeFor(path: string[]): Route | null {
@@ -37,9 +41,11 @@ function routeFor(path: string[]): Route | null {
     if (rest.length === 0) return { kind: "catalog" };
     if (rest.length === 1) return { kind: "catalog-type", type: rest[0]! };
     if (rest.length === 2) return { kind: "entity", type: rest[0]!, id: rest[1]! };
+    if (rest.length === 3 && rest[2] === "lifecycle") return { kind: "lifecycle", type: rest[0]!, id: rest[1]! };
   }
   if (head === "glossary" && rest.length === 0) return { kind: "glossary" };
   if (head === "impact" && rest.length === 0) return { kind: "impact" };
+  if (head === "experiments" && rest.length === 0) return { kind: "experiments" };
   if (head === "health" && rest.length === 0) return { kind: "health" };
   return null;
 }
@@ -52,10 +58,14 @@ function allPaths(source: Source): string[][] {
   if (features.catalog) {
     paths.push(["catalog"]);
     for (const t of source.catalog.types) paths.push(["catalog", t.id]);
-    for (const e of source.catalog.entities.values()) paths.push(["catalog", e.type, e.id]);
+    for (const e of source.catalog.entities.values()) {
+      paths.push(["catalog", e.type, e.id]);
+      if (hasLifecycle(e)) paths.push(["catalog", e.type, e.id, "lifecycle"]);
+    }
   }
   if (features.glossary && source.glossary.length) paths.push(["glossary"]);
   if (features.catalog && source.catalog.entities.size) paths.push(["impact"], ["health"]);
+  if (features.catalog && experimentsOf(source).length) paths.push(["experiments"]);
   return paths;
 }
 
@@ -72,6 +82,7 @@ export function createSite(project: StrataProject) {
     if (project.config.features.catalog && source.catalog.entities.size) {
       s.push({ label: "Catalog", href: "/catalog/", match: "/catalog" });
       s.push({ label: "Impact", href: "/impact/", match: "/impact" });
+      if (experimentsOf(source).length) s.push({ label: "Experiments", href: "/experiments/", match: "/experiments" });
       s.push({ label: "Health", href: "/health/", match: "/health" });
     }
     if (project.config.features.glossary && source.glossary.length) s.push({ label: "Glossary", href: "/glossary/", match: "/glossary" });
@@ -133,10 +144,18 @@ export function createSite(project: StrataProject) {
         if (!entity || entity.type !== route.type) notFound();
         return <Dossier source={source} entity={entity} />;
       }
+      case "lifecycle": {
+        const entity = source.catalog.entities.get(route.id);
+        if (!entity || entity.type !== route.type || !hasLifecycle(entity)) notFound();
+        return <LifecyclePage source={source} entity={entity} />;
+      }
       case "glossary":
         return <GlossaryPage source={source} />;
       case "impact":
         return <ImpactPage source={source} />;
+      case "experiments":
+        if (!experimentsOf(source).length) notFound();
+        return <ExperimentsIndex source={source} />;
       case "health":
         return <HealthPage source={source} />;
     }
@@ -161,10 +180,14 @@ export function createSite(project: StrataProject) {
       const e = source.catalog.entities.get(route.id);
       title = e?.name;
       description = e?.summary ?? description;
+    } else if (route?.kind === "lifecycle") {
+      const e = source.catalog.entities.get(route.id);
+      title = e ? `Lifecycle of ${e.name}` : undefined;
     } else if (route?.kind === "catalog") title = "Catalog";
     else if (route?.kind === "catalog-type") title = source.catalog.types.find((t) => t.id === route.type)?.plural;
     else if (route?.kind === "glossary") title = "Glossary";
     else if (route?.kind === "impact") title = "Impact";
+    else if (route?.kind === "experiments") title = "Experiments";
     else if (route?.kind === "health") title = "Knowledge health";
     return { title: title ? `${title} · ${site}` : site, description };
   }
