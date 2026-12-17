@@ -187,7 +187,6 @@ verification:
 
 attestations:          # after a drill, game day, incident or review
   - { claim: "failure:brightvane", method: drill, by: Payments, on: 2026-12-03, record: "doc:operations/runbooks/payment-provider-outage", caveat: "breaker timing not checked" }
-  - { claim: "failure:inventory-service", method: drill, by: Cart, on: 2026-11-19, contradicts: { onFailure: fail, observed: "Returned 503 instead of degrading." } }
 
 unknowns:
   - { about: "whether a failed status update after label purchase is retried" }
@@ -195,9 +194,75 @@ unknowns:
 
 Test runs come from imported JUnit reports; runs older than `evidenceMaxAgeDays` stop counting. A `contradicts` attestation makes the behaviour disputed: impact analysis then predicts what was seen, not what was designed.
 
+A drill with numbers is better recorded as an experiment run (below); the Halden inventory drill is one. Runs, attestations and test runs all compile into one evidence list, so a run that `contradicts` a `failure:` claim makes the behaviour disputed exactly as an attestation does.
+
+## Claims, experiments and runs
+
+A claim is a statement about behaviour that someone relies on and evidence can point at ([ADR 0015](adr/0015-claims-experiments-and-runs.md)).
+
+```yaml
+claims:
+  - id: coalesced-misses
+    kind: behaviour            # behaviour | performance | consistency | resilience | data
+    text: "Within one instance, concurrent misses wait for a single database load."
+    about: [catalog-cache/categories-all, taxonomy-service/flight]   # entities, parts or cache keys
+    revisions:                 # earlier wording, kept with the reason it changed
+      - { until: 2026-12-12, text: "Concurrent misses are coordinated.", because: "Three replicas made three queries." }
+```
+
+Reference it as `claim:taxonomy-service#coalesced-misses`. Its status is computed from evidence: untested, supported, contradicted or inconclusive, with warnings when the evidence is from an older version than the entity's `fields.version`, older than `experimentMaxAgeDays` (90 by default), or only from local runs.
+
+An experiment is an entity of type `experiment` that says how to find out. Start one with
+
+```sh
+pnpm strata new experiment taxonomy-cache-outage --tests claim:taxonomy-service#cache-aside
+```
+
+which writes a planned scaffold under `content/catalog/experiments/`. Fill in the question, hypothesis, `reproduce` steps, `variables`, `controlled`, `measures` and `expect`; see `category-stampede.yaml` for a complete example. Each time it is run, record the result:
+
+```sh
+pnpm strata record category-stampede --env local --version 2026.12.2 \
+  --k6 summary.json --queries 1 \
+  --condition vus=100 --condition strategy=single-flight \
+  --verdict claim:taxonomy-service#coalesced-misses=supports:"One query for 100 requests."
+```
+
+This writes `content/evidence/category-stampede/<date>-<env>-<conditions>.json` (or `--id`) (format `strata-run` v1), checks it against the experiment and the whole model, and refuses to overwrite an existing run: records are append-only, and a correction is a new run. `--k6` reads a k6 `--summary-export` file (requests, latency percentiles, errors); `--result key=value` adds any other measure; `--synthetic` marks data that was not measured on a real system; `--dry-run` prints without writing. Commit the file and let review decide whether the verdict holds.
+
+## Anatomy, cache keys and the request lifecycle
+
+```yaml
+anatomy:                       # on a service
+  stack: "Java 21 · Spring Boot 3.4 · Spring Data Redis"
+  parts:
+    - { id: service, kind: service, name: CategoryService, file: src/main/java/…/CategoryService.java, does: "Cache-aside read of the list.", calls: [repository, flight] }
+
+keys:                          # on a data store
+  - { id: categories-all, pattern: "categories::all", type: string, encoding: "JSON array of categories", ttl: "60 s", writtenBy: taxonomy-service, sourceOfTruth: categories, backs: [list-categories], invalidation: "None; expiry only." }
+```
+
+Pipeline steps on an endpoint can carry what the lifecycle view shows ([ADR 0016](adr/0016-request-lifecycle-and-component-anatomy.md)):
+
+```yaml
+- at: catalog-cache
+  from: taxonomy-service/service          # which part makes the call
+  kind: cache
+  title: "GET categories::all"
+  scenarios: [cold, expired]
+  decision: "Miss: load from the database"
+  ms: 0.4
+  data: { kind: kv, label: "Reply", value: "(nil)" }      # http | sql | rows | object | json | kv | code | text
+  cache: { key: catalog-cache/categories-all, before: "absent", after: "absent" }
+  observed: "run:category-stampede/2026-12-11-local-single-flight"   # or predicted: true
+```
+
+A step with neither `observed` (a run reference) nor `predicted: true` is shown as designed. Give scenarios a `group` (normal, data, failure, load) to arrange the situation picker, and `experiment` to link the investigation that explores them. An endpoint with any of these step fields gets a Lifecycle view.
+
+An experiment can declare `simulation: { model: stampede, defaults: { … } }` to show an interactive model beside its runs. Models illustrate; they never count as evidence ([ADR 0017](adr/0017-simulation-is-not-evidence.md)).
+
 ## Change impact
 
-`pnpm strata impact --base origin/main` compares the model at that ref with your working tree and prints what the change reaches: response fields (through lineage), endpoints, capabilities, tests that assert or only exercise it, documents and owners. Formatting and prose changes report nothing. See [ADR 0014](adr/0014-change-impact.md) and the example workflow in [`ci/strata-impact.yml`](ci/strata-impact.yml), which posts the report as a pull request comment.
+`pnpm strata impact --base origin/main` compares the model at that ref with your working tree and prints what the change reaches: response fields (through lineage), endpoints, capabilities, tests that assert or only exercise it, documents and owners. Claims that are added, removed or reworded, new evidence, and version changes that leave claims resting on older evidence are reported under Knowledge. Formatting and prose changes report nothing. See [ADR 0014](adr/0014-change-impact.md) and the example workflow in [`ci/strata-impact.yml`](ci/strata-impact.yml), which posts the report as a pull request comment.
 
 ## Components
 

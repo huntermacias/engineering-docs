@@ -36,7 +36,9 @@ Everything renders statically. There is no server to run and nothing to keep in 
 | How does this request work? | **Workbench**: compose a request, choose a situation, follow it through the pipeline with your values filled in, click any response field to trace it to its source | Interface facet, lineage, scenarios, tests |
 | What breaks if X fails? | **Impact explorer**: fail any component and see endpoints and capabilities go down, degrade, delay or stay contained, each with its reason, path, errors, alerts and runbooks | Relations with failure behaviour |
 | How is the system layered? | **Atlas**: capabilities down to tables; hovering any component lights the column of the system it connects to | Relations and lineage |
-| What needs attention? | **Knowledge health**: computed gaps (stale verification, untraced fields, untested scenarios, alerts without runbooks, missing failure behaviour) with the file, line and fix snippet | Graph rules |
+| What happens inside a request? | **Lifecycle**: one lane per component, step through warm, cold, expired, empty, stale, cache down, database down, slow database and concurrent misses, with the data at each step, the cache before and after, and whether each step was recorded, designed or predicted; compare two situations | Pipeline steps, anatomy, cache keys, runs |
+| How do we know? | **Experiments**: the question, hypothesis, how to reproduce it, every recorded run, what it established and what it did not, and an illustrative model beside the runs | Experiments, runs, claims, simulation models |
+| What needs attention? | **Knowledge health**: four questions first (what we know is wrong, what a change made uncertain, what we assume, what is being investigated), each ranked by what it reaches and with a next step; then computed gaps with the file, line and fix snippet | Claims, evidence, graph rules |
 | Where is the thing I half-remember? | **Search** over documents, entities, response fields, columns, error codes, alerts, config keys, scenarios and tests | Everything |
 
 The home page starts from questions rather than a table of contents, because that is how people arrive.
@@ -58,11 +60,14 @@ Knowledge is maintained where engineers already work: in the repository, reviewe
 
 A model is only useful if people can tell how much to trust it. Strata acquires structure from the artifacts engineering already maintains (API specs, migrations, alert rules, test reports, ownership files) into a generated layer that people annotate but never overwrite, and it labels every fact with where it came from: written by a person, derived from an artifact, observed in production, verified on purpose, or unknown. Coverage is measured by evidence (a current run that asserts what makes a situation distinct), not by the existence of a link. Designed failure behaviour, observed behaviour and predicted impact are kept apart, and when a drill contradicts a design the prediction follows what was seen.
 
+Claims make the statements engineers rely on addressable. An experiment says how to test one, each run is an append-only file with its environment and version, and the claim's status, wording history and warnings (evidence from an older version, only local, too old) are computed from those files. A simulation can sit next to the runs to build intuition, but it is labelled as illustrative and never becomes evidence.
+
 The same compiled model answers "what does this change reach?" before a pull request merges: `strata impact` traces a renamed column to the response field, capability, tests and runbooks that depend on it, with no service beyond the repository and CI.
 
 ## What comes next
 
 - **Impact depth**: timeout budgets along a path (a retry policy that overruns the caller's deadline is exactly the disputed Halden case), partial outages by region or shard, recovery and backlog drain for queued work, conditional dependencies, and impact of changes to business rules and contracts across services.
-- **Studio** as a local review workbench rather than a YAML editor: review an import's changes and drift, annotate a newly imported endpoint, record a drill as an attestation, resolve an orphan, all writing the same files and showing the graph checks live.
+- **Experiments at scale**: more simulation models (retry storms, queue backlog, timeout budgets), importers for other load and chaos tools' outputs, run records from CI, and lifecycle steps marked observed from OpenTelemetry traces.
+- **Studio** as a local review workbench rather than a YAML editor: review an import's changes and drift, annotate a newly imported endpoint, record a drill or an experiment run, resolve an orphan, all writing the same files and showing the graph checks live.
 - **Scale**: more importers (GraphQL, protobuf, Terraform, Kubernetes manifests, OpenTelemetry service graphs as observed relations), and federation of several repositories' `graph.json` into one model.
 - **Cross-entity comparison** and **executable explanations**, as before.
