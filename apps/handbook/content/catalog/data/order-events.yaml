@@ -2,8 +2,7 @@ id: order-events
 type: topic
 name: order-events
 summary: Order lifecycle events (placed, paid, shipped, cancelled). Keyed by order id so events for one order stay ordered.
-owner: Checkout
 lifecycle: production
-fields: { broker: "Log-based message broker", partitions: 24, retention: 7 days }
+fields: { broker: "Log-based message broker", partitions: 24, retention: "7 days" }
 relations:
   - { type: partOf, target: halden-commerce }

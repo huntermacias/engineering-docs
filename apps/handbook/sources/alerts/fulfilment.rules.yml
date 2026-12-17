@@ -1,0 +1,23 @@
+# Prometheus alerting rules (synthetic).
+groups:
+- name: inventory-service
+  rules:
+  - alert: ReservationExpirySpike
+    expr: sum(increase(inventory_reservations_expired_total[30m])) > 3 * avg_over_time(sum(increase(inventory_reservations_expired_total[30m]))[7d:30m])
+    for: 30m
+    labels:
+      severity: warning
+      component: inventory-service
+    annotations:
+      summary: Reservation expiries above normal
+      description: Usually means checkout is failing after reserving.
+- name: order-worker
+  rules:
+  - alert: OrderLabelBacklog
+    expr: sum(orders_awaiting_label) > 500
+    for: 15m
+    labels:
+      severity: warning
+      component: order-worker
+    annotations:
+      summary: Orders waiting for a label above 500

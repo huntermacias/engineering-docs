@@ -2,7 +2,6 @@ id: web-storefront
 type: client
 name: Web Storefront
 summary: Server-rendered shopping site. Calls the public Storefront API through the edge gateway for every product, cart and checkout interaction.
-owner: Storefront Experience
 lifecycle: production
 fields: { platform: Browser }
 relations:

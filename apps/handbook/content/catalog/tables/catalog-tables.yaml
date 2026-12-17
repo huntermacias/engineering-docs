@@ -1,83 +1,36 @@
 - id: products
   type: table
-  name: products
   summary: One row per product. The storefront only sees rows with status active.
   owner: Catalog Platform
   lifecycle: production
   lastVerified: 2026-11-20
-  relations:
-    - { type: storedIn, target: catalog-db }
-  columns:
-    - { name: id, type: text, key: primary, description: "Product id, p- followed by five digits." }
-    - { name: default_title, type: text, description: "English title, used when no translation exists for the requested language." }
-    - { name: brand_name, type: text, description: "Display brand." }
-    - { name: status, type: "text (draft | active | retired)", description: "Only active products are served to the storefront (rule R1)." }
-    - { name: updated_at, type: timestamptz, description: "Last change to the product row or any of its variants." }
 - id: product-translations
   type: table
-  name: product_translations
   summary: Localised titles and descriptions, one row per product and locale.
   owner: Catalog Platform
   lifecycle: production
   lastVerified: 2026-11-20
-  relations:
-    - { type: storedIn, target: catalog-db }
-  columns:
-    - { name: product_id, type: text, key: foreign, references: products.id }
-    - { name: locale, type: "text (en | de | nb)", description: "BCP 47 language tag." }
-    - { name: title, type: text, description: "Localised title." }
 - id: product-variants
   type: table
-  name: product_variants
   summary: Purchasable variants (size, colour) of a product. Stock and prices are per variant SKU.
   owner: Catalog Platform
   lifecycle: production
   lastVerified: 2026-11-20
-  relations:
-    - { type: storedIn, target: catalog-db }
-  columns:
-    - { name: sku, type: text, key: primary, description: "Stock keeping unit, e.g. FJ-RJ-M-NVY." }
-    - { name: product_id, type: text, key: foreign, references: products.id }
-    - { name: label, type: text, description: "Customer-facing variant label, e.g. M · Navy." }
-    - { name: position, type: integer, description: "Display order." }
 - id: product-media
   type: table
-  name: product_media
   summary: Image references for products. Files live in object storage; this table stores paths only.
   owner: Catalog Platform
   lifecycle: production
-  relations:
-    - { type: storedIn, target: catalog-db }
   columns:
-    - { name: product_id, type: text, key: foreign, references: products.id }
-    - { name: path, type: text, description: "Object path below the image CDN base URL." }
-    - { name: alt_text, type: text, nullable: true, description: "Alternative text, English only today." }
+    - { name: alt_text, nullable: true, description: "Alternative text, English only today." }
 - id: price-rules
   type: table
-  name: price_rules
   summary: Base price per product and region. Owned by Pricing but stored in the catalog database for historical reasons.
   owner: Pricing
   lifecycle: production
   lastVerified: 2026-06-03
-  relations:
-    - { type: storedIn, target: catalog-db }
-  columns:
-    - { name: product_id, type: text, key: foreign, references: products.id }
-    - { name: region, type: "text (EU | UK | NO)" }
-    - { name: currency, type: "char(3)", description: "ISO 4217 currency for the region." }
-    - { name: base_amount_minor, type: bigint, description: "Price in minor units (cents, pence, øre) before promotions." }
 - id: promotions
   type: table
-  name: promotions
   summary: Time-boxed percentage discounts. A product can have at most one active promotion per region.
   owner: Pricing
   lifecycle: production
-  relations:
-    - { type: storedIn, target: catalog-db }
-  columns:
-    - { name: id, type: bigint, key: primary }
-    - { name: product_id, type: text, key: foreign, references: products.id }
-    - { name: region, type: text }
-    - { name: percent_off, type: "numeric(5,2)", description: "0–90. Values above 50 need a second approver." }
-    - { name: starts_at, type: timestamptz }
-    - { name: ends_at, type: timestamptz }

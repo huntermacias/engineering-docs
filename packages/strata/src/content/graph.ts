@@ -312,8 +312,9 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
           reason = node.state === "down" ? `Relies on ${entity.name}, which is unavailable.` : `Relies on ${entity.name}, which is ${node.state}.`;
         } else {
           const behaviour = relation.failure;
-          const mode = behaviour?.onFailure ?? (relation.edge === "async" ? "queue" : "fail");
-          assumed = !behaviour;
+          const declared = behaviour?.onFailure;
+          const mode = declared && declared !== "unknown" ? declared : relation.edge === "async" ? "queue" : "fail";
+          assumed = !behaviour || declared === "unknown";
           if (mode === "ignore") continue;
           if (mode === "isolate") next = "contained";
           else if (mode === "queue") next = "delayed";
@@ -322,7 +323,9 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
           reason =
             mode === "fail" && node.state === "degraded"
               ? `${entity.name} is degraded: ${node.reason}`
-              : (behaviour?.behaviour ?? (mode === "queue" ? `Work for ${entity.name} waits until it recovers (assumed).` : `Fails when ${entity.name} fails (assumed: no failure behaviour recorded).`));
+              : declared === "unknown"
+                ? `Nobody knows what happens when ${entity.name} fails; assumed to ${mode === "queue" ? "queue" : "fail"}.${behaviour?.behaviour ? ` ${behaviour.behaviour}` : ""}`
+                : (behaviour?.behaviour ?? (mode === "queue" ? `Work for ${entity.name} waits until it recovers (assumed).` : `Fails when ${entity.name} fails (assumed: no failure behaviour recorded).`));
         }
         const existing = result.get(dependent);
         if (existing && STATE_RANK[existing.state] >= STATE_RANK[next]) continue;

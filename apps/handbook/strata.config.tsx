@@ -12,6 +12,36 @@ export default defineProject({
     links: [],
     editUrl: "https://github.com/huntermacias/engineering-docs/blob/main/apps/handbook",
     verifyAfterDays: 120,
+    // The handbook is a fixed demonstration, so it is judged as of one day rather than the build date.
+    asOf: "2026-12-17",
+    evidenceMaxAgeDays: 14,
+    // Engineering artifacts Strata reads with `strata import`. All of them are synthetic, under sources/.
+    imports: [
+      { id: "storefront-api", importer: "openapi", path: "sources/openapi/storefront-api.yaml", options: { system: "storefront-api", servedByTag: { catalog: "catalog-service", cart: "cart-service", checkout: "checkout-service" } } },
+      { id: "catalog-db-schema", importer: "postgres", path: "sources/migrations/catalog-db", options: { database: "catalog-db" } },
+      { id: "orders-db-schema", importer: "postgres", path: "sources/migrations/orders-db", options: { database: "orders-db" } },
+      { id: "inventory-db-schema", importer: "postgres", path: "sources/migrations/inventory-db", options: { database: "inventory-db" } },
+      { id: "alert-rules", importer: "prometheus", path: "sources/alerts", options: { entityLabel: "component", docsBaseUrl: "https://handbook.halden.example/docs/" } },
+      { id: "ci-tests", importer: "junit", path: ["sources/tests/ci/latest.xml", "sources/tests/ci/history"], options: { runs: "every-change" } },
+      { id: "nightly-tests", importer: "junit", path: ["sources/tests/nightly/latest.xml", "sources/tests/nightly/history"], options: { runs: "nightly" } },
+      { id: "release-tests", importer: "junit", path: ["sources/tests/release/latest.xml", "sources/tests/release/history"], options: { runs: "pre-release" } },
+      {
+        id: "owners",
+        importer: "codeowners",
+        path: "sources/CODEOWNERS",
+        options: {
+          teams: { "@halden/edge-traffic": "Edge & Traffic" },
+          entities: {
+            "edge-gateway": "services/edge-gateway", "catalog-service": "services/catalog-service", "pricing-service": "services/pricing-service",
+            "cart-service": "services/cart-service", "checkout-service": "services/checkout-service", "payments-adapter": "services/payments-adapter",
+            "inventory-service": "services/inventory-service", "order-worker": "services/order-worker", "web-storefront": "apps/web-storefront",
+            "catalog-db": "db/catalog", "orders-db": "db/orders", "inventory-db": "db/inventory",
+            "catalog-cache": "infra/catalog-cache", "session-store": "infra/session-store",
+            "inventory-updates": "streams/inventory-updates", "order-events": "streams/order-events",
+          },
+        },
+      },
+    ],
     assessment: {
       criteria: [
         { id: "operability", label: "Operability", description: "Can someone who did not build it detect, diagnose and recover from problems?", levels: ["No signals", "Dashboards exist", "Alerts with runbooks", "Alerts, runbooks and practised recovery"] },

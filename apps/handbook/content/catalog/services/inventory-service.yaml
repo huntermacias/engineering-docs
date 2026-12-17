@@ -2,7 +2,6 @@ id: inventory-service
 type: service
 name: Inventory Service
 summary: Tracks stock levels per warehouse and holds short-lived reservations during checkout.
-owner: Fulfilment
 lifecycle: production
 lastVerified: 2026-10-14
 purpose: The only writer of stock. Guarantees that reservations never exceed what is on hand.
@@ -12,5 +11,4 @@ relations:
   - { type: writesTo, target: inventory-db, label: SQL, failure: { onFailure: fail, timeoutMs: 200, behaviour: "Reserve and availability calls fail with UNAVAILABLE." } }
   - { type: publishesTo, target: inventory-updates, failure: { onFailure: queue, behaviour: "Stock changes are buffered locally for up to 10 minutes, then published in order." } }
 signals:
-  - { id: inventory-overview, kind: dashboard, title: "Inventory", where: "Dashboards › Fulfilment › Inventory" }
-  - { id: reservation-expiry-spike, kind: alert, title: "Reservation expiries above normal", severity: ticket, condition: "expired reservations > 3× 7-day baseline for 30 minutes", description: "Usually means checkout is failing after reserving." }
+  - { id: inventory-overview, kind: dashboard, title: Inventory, where: "Dashboards › Fulfilment › Inventory" }

@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "sources": {
+    "storefront-api": {
+      "importer": "openapi",
+      "inputs": [
+        "sources/openapi/storefront-api.yaml"
+      ],
+      "inputDigest": "sha256:2ba03d2a7dbdff1d5a0ee6446a14c9707135e4415fed49343eabd043fae30688",
+      "outputDigest": "sha256:51b42ae7a55e2f7e238a5d36b8d80959e28139dd1a4d2479c3e5b6186646ae95",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "catalog-db-schema": {
+      "importer": "postgres",
+      "inputs": [
+        "sources/migrations/catalog-db/0001_products.sql",
+        "sources/migrations/catalog-db/0002_product_media.sql",
+        "sources/migrations/catalog-db/0003_pricing.sql",
+        "sources/migrations/catalog-db/0004_rename_brand.sql",
+        "sources/migrations/catalog-db/0005_media_alt_text.sql",
+        "sources/migrations/catalog-db/0006_media_alt_text_required.sql"
+      ],
+      "inputDigest": "sha256:34a5bd3c8672b891492236ea45d13482c3e3fd8da85ecddfce09fd89311533a7",
+      "outputDigest": "sha256:ca137600764fb1980e7885e56796b6321fdae0fb97125b656a1d71ccbf8e3f42",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "orders-db-schema": {
+      "importer": "postgres",
+      "inputs": [
+        "sources/migrations/orders-db/0001_orders.sql",
+        "sources/migrations/orders-db/0002_outbox.sql",
+        "sources/migrations/orders-db/0003_request_hash.sql"
+      ],
+      "inputDigest": "sha256:a17dc583228414cefe165a77da7a46418550b0f62bef2555aa89cb0b4c17f067",
+      "outputDigest": "sha256:6b97c66db4eaa405ba443986251f81e814782df261046af332bb383dc349a74c",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "inventory-db-schema": {
+      "importer": "postgres",
+      "inputs": [
+        "sources/migrations/inventory-db/0001_stock_levels.sql",
+        "sources/migrations/inventory-db/0002_reservations.sql"
+      ],
+      "inputDigest": "sha256:19bdd989cff99cd1454b8d465f03f3073946dc8eb157e6530d521dc6a31f4747",
+      "outputDigest": "sha256:a7ca20c50a4c4ff139aa96bc8092c0113072290761ea681d134f88e1aeeac839",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "alert-rules": {
+      "importer": "prometheus",
+      "inputs": [
+        "sources/alerts/catalog.rules.yml",
+        "sources/alerts/checkout.rules.yml",
+        "sources/alerts/edge.rules.yml",
+        "sources/alerts/fulfilment.rules.yml",
+        "sources/alerts/pricing.rules.yml"
+      ],
+      "inputDigest": "sha256:973f7d4e7e8c7ef773c4cb625ab312377c9ecf7619515efa8bf1679ecfb8b37a",
+      "outputDigest": "sha256:5e6a97d01577a00d3a01479a35ba94f1dd9b90c7ea80f6e4e63d9b38a4c6cde2",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "ci-tests": {
+      "importer": "junit",
+      "inputs": [
+        "sources/tests/ci/latest.xml",
+        "sources/tests/ci/history/2026-12-12-1137.xml",
+        "sources/tests/ci/history/2026-12-14-1605.xml",
+        "sources/tests/ci/history/2026-12-15-1021.xml",
+        "sources/tests/ci/history/2026-12-15-1748.xml",
+        "sources/tests/ci/history/2026-12-16-1502.xml"
+      ],
+      "inputDigest": "sha256:76d247d27af7e46ca8d44f199d31fa7d3ce1a798d08936613ae6e7902e7b6cc9",
+      "outputDigest": "sha256:3008b0d4b882dbab19013023d45489aa790d8839ecd68588e822dfe32a61ab8c",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "nightly-tests": {
+      "importer": "junit",
+      "inputs": [
+        "sources/tests/nightly/latest.xml",
+        "sources/tests/nightly/history/2026-12-15-0200.xml",
+        "sources/tests/nightly/history/2026-12-16-0200.xml"
+      ],
+      "inputDigest": "sha256:7928a4a05491c26bfd10a74410f7bef8286a352a8c4d53dfeb055129a61d49f5",
+      "outputDigest": "sha256:c7735c68c2c993262b9e6fa472f5050bb589418cff2bba55380f178cf7feeb9e",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "release-tests": {
+      "importer": "junit",
+      "inputs": [
+        "sources/tests/release/latest.xml",
+        "sources/tests/release/history/2026-11-12-1358.xml"
+      ],
+      "inputDigest": "sha256:3ccf2e784827ef197a7c7591f4601dab61da6b4d7482a8790baf45e4902b5fe7",
+      "outputDigest": "sha256:291d73355c3b0e9af5f145c366c8b778e89039baa2cd76bd6879f8a2ae8e82e1",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
+    "owners": {
+      "importer": "codeowners",
+      "inputs": [
+        "sources/CODEOWNERS"
+      ],
+      "inputDigest": "sha256:4eb26f0851c452c6a7d8390f9a620a4f390eedcc13d939af6267a1a1bd0bc057",
+      "outputDigest": "sha256:1e4402434216804b495794f98552354e099e2c03885ee65bf52ed753106a73ed",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    }
+  }
+}

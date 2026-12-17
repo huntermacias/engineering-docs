@@ -1,0 +1,24 @@
+# Halden platform repository (synthetic example).
+# The last matching pattern wins.
+
+*                              @halden/platform-engineering
+
+/services/edge-gateway/         @halden/edge-traffic
+/services/catalog-service/      @halden/catalog-platform
+/services/pricing-service/      @halden/pricing
+/services/cart-service/         @halden/checkout
+/services/checkout-service/     @halden/checkout
+/services/payments-adapter/     @halden/payments
+/services/inventory-service/    @halden/fulfilment
+/services/order-worker/         @halden/fulfilment
+/apps/web-storefront/           @halden/storefront-experience
+/db/catalog/                    @halden/data-infrastructure
+/db/orders/                     @halden/data-infrastructure
+/db/inventory/                  @halden/data-infrastructure
+/infra/catalog-cache/           @halden/catalog-platform
+/infra/session-store/           @halden/edge-traffic
+/streams/inventory-updates/     @halden/fulfilment
+/streams/order-events/          @halden/checkout
+
+# Pricing owns its tables even though they live in the catalog database.
+/db/catalog/pricing/            @halden/pricing

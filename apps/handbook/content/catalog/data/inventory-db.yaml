@@ -2,7 +2,6 @@ id: inventory-db
 type: database
 name: Inventory Database
 summary: Stock levels and reservations, partitioned by warehouse.
-owner: Data Infrastructure
 lifecycle: production
 fields: { engine: "PostgreSQL 16", tier: critical }
 relations:

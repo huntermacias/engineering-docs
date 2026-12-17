@@ -1,0 +1,32 @@
+# Prometheus alerting rules (synthetic).
+groups:
+- name: checkout-service
+  rules:
+  - alert: CheckoutErrorRateHigh
+    expr: sum(rate(checkout_placements_total{outcome="error", client_error="false"}[5m])) / sum(rate(checkout_placements_total[5m])) > 0.03
+    for: 5m
+    labels:
+      severity: critical
+      component: checkout-service
+    annotations:
+      summary: Placement failures above 3%
+      runbook_url: https://handbook.halden.example/docs/operations/runbooks/payment-provider-outage
+  - alert: CheckoutLatencyHigh
+    expr: histogram_quantile(0.95, sum by (le) (rate(checkout_place_order_seconds_bucket[15m]))) > 2
+    for: 15m
+    labels:
+      severity: warning
+      component: checkout-service
+    annotations:
+      summary: Placement p95 above 2 s
+- name: payments-adapter
+  rules:
+  - alert: BrightvaneCircuitOpen
+    expr: max(payments_circuit_breaker_open{provider="brightvane"}) == 1
+    for: 1m
+    labels:
+      severity: critical
+      component: payments-adapter
+    annotations:
+      summary: Brightvane circuit breaker open
+      runbook_url: https://handbook.halden.example/docs/operations/runbooks/payment-provider-outage

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="halden-release">
+  <testsuite name="catalog-service" tests="1" failures="0" errors="0" skipped="0" time="612.000" timestamp="2026-11-12T13:58:31">
+    <testcase name="Cold-cache load test at 2,000 req/s @id cache-flush-load @kind load @covers get-product#miss,catalog-cache,catalog-db" classname="catalog-service" time="630.360"/>
+  </testsuite>
+</testsuites>

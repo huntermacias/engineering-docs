@@ -51,6 +51,76 @@ export const entityTypeSchema = z.object({
   fields: z.array(fieldSchema).default([]),
 });
 
+const sourceId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "source ids are lowercase kebab-case");
+const pathOrPaths = z.union([z.string(), z.array(z.string()).min(1)]);
+const strMap = z.record(z.string(), z.string());
+
+export const importSourceSchema = z.discriminatedUnion("importer", [
+  z.object({
+    id: sourceId,
+    importer: z.literal("openapi"),
+    path: z.string(),
+    options: z
+      .object({
+        system: z.string().optional(),
+        servedBy: z.string().optional(),
+        servedByTag: strMap.optional(),
+        match: strMap.optional(),
+        auth: z.record(z.string(), z.enum(["none", "session", "service"])).optional(),
+        endpointType: z.string().optional(),
+        errorType: z.string().optional(),
+      })
+      .strict()
+      .default({}),
+  }).strict(),
+  z.object({
+    id: sourceId,
+    importer: z.literal("postgres"),
+    /** A migrations directory (applied in file-name order), or SQL files. */
+    path: pathOrPaths,
+    options: z
+      .object({ database: z.string().optional(), tableType: z.string().optional(), match: strMap.optional(), exclude: z.array(z.string()).optional() })
+      .strict()
+      .default({}),
+  }).strict(),
+  z.object({
+    id: sourceId,
+    importer: z.literal("prometheus"),
+    path: pathOrPaths,
+    options: z
+      .object({
+        entityLabel: z.string().optional(),
+        match: strMap.optional(),
+        severity: z.record(z.string(), z.enum(["page", "ticket", "info"])).optional(),
+        docsBaseUrl: z.string().optional(),
+      })
+      .strict()
+      .default({}),
+  }).strict(),
+  z.object({
+    id: sourceId,
+    importer: z.literal("junit"),
+    /** The latest report first; earlier reports after it provide history. */
+    path: pathOrPaths,
+    options: z
+      .object({
+        suites: strMap.optional(),
+        kind: z.enum(["unit", "contract", "integration", "e2e", "load", "chaos", "synthetic"]).optional(),
+        runs: z.enum(["every-change", "nightly", "pre-release", "manual", "continuous"]).optional(),
+      })
+      .strict()
+      .default({}),
+  }).strict(),
+  z.object({
+    id: sourceId,
+    importer: z.literal("codeowners"),
+    path: z.string(),
+    options: z.object({ entities: strMap, teams: strMap.optional() }).strict(),
+  }).strict(),
+]);
+
+export type ImportSourceConfig = z.output<typeof importSourceSchema>;
+
 export const siteConfigSchema = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
@@ -106,6 +176,19 @@ export const siteConfigSchema = z.object({
         .default([]),
     })
     .default({ criteria: [] }),
+  /**
+   * Engineering artifacts to import with `strata import`. Paths are relative to
+   * the project directory. Imported facts go to generated files; people's files
+   * are never touched.
+   */
+  imports: z.array(importSourceSchema).default([]),
+  /** Test results and drills older than this many days no longer count as current evidence. */
+  evidenceMaxAgeDays: z.number().int().positive().default(14),
+  /**
+   * The date knowledge is judged against (freshness, evidence age). Defaults to
+   * the build date. Set it to make a build reproducible, as the demo handbook does.
+   */
+  asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional(),
   /** Knowledge older than this many days is flagged as needing verification. */
   verifyAfterDays: z.number().int().positive().default(180),
   search: z

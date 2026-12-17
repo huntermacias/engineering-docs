@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="halden-ci">
+  <testsuite name="cart-service" tests="1" failures="0" errors="0" skipped="0" time="1.830" timestamp="2026-12-15T17:48:19">
+    <testcase name="AddItem contract @id add-item-contract @kind contract @covers add-cart-item#added,add-cart-item#invalid-quantity,add-cart-item#insufficient-stock @asserts items,itemCount,C1" classname="cart-service" file="tests/contract/add_item_test.go" time="1.940"/>
+  </testsuite>
+  <testsuite name="catalog-service" tests="4" failures="1" errors="0" skipped="0" time="22.544" timestamp="2026-12-15T17:48:19">
+    <testcase name="GetProduct contract @id get-product-contract @kind contract @covers get-product#hit,get-product#not-found,get-product#invalid-id @asserts id,title,price,availability,purchasable,variants" classname="catalog-service" file="tests/contract/get_product_test.go" time="2.555"/>
+    <testcase name="Cache refill and coalescing @id cache-refill-integration @kind integration @covers get-product#miss,catalog-cache @asserts id,title,R1" classname="catalog-service" file="tests/integration/refill_test.go" time="9.466"/>
+    <testcase name="Title language fallback @id title-fallback-unit @kind unit @covers get-product#localized @asserts title,R4" classname="catalog-service" file="internal/product/title_test.go" time="0.004"/>
+    <testcase name="Pricing timeout degrades to null price @id pricing-degradation-integration @kind integration @covers get-product#pricing-degraded,pricing-service @asserts price,purchasable,R2 @injects pricing-service" classname="catalog-service" file="tests/integration/pricing_timeout_test.go" time="11.872">
+      <failure message="context deadline exceeded waiting for fake pricing server (runner load)" type="AssertionError"/>
+    </testcase>
+  </testsuite>
+  <testsuite name="checkout-service" tests="3" failures="0" errors="0" skipped="0" time="14.420" timestamp="2026-12-15T17:48:19">
+    <testcase name="PlaceOrder contract @id place-order-contract @kind contract @covers place-order#placed,place-order#payment-declined,place-order#duplicate @asserts orderId,status,paymentStatus,totalMinor" classname="checkout-service" file="tests/contract/place_order_test.go" time="3.307"/>
+    <testcase name="Idempotent replay and key reuse @id idempotency-integration @kind integration @covers place-order#duplicate,place-order#key-reused,idempotency-conflict @asserts K1" classname="checkout-service" time="6.784"/>
+    <testcase name="Last unit race @id stock-race-integration @kind integration @covers place-order#insufficient-stock @asserts K2" classname="checkout-service" time="5.194"/>
+  </testsuite>
+</testsuites>

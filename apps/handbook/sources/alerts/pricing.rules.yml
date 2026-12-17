@@ -1,0 +1,13 @@
+# Prometheus alerting rules (synthetic).
+groups:
+- name: pricing-service
+  rules:
+  - alert: PricingQuoteErrors
+    expr: sum(rate(pricing_quote_errors_total[5m])) / sum(rate(pricing_quote_requests_total[5m])) > 0.005
+    for: 10m
+    labels:
+      severity: warning
+      component: pricing-service
+    annotations:
+      summary: PriceQuote errors above 0.5%
+      description: Product pages lose their buy button while this fires.

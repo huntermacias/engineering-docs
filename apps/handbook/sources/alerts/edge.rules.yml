@@ -1,0 +1,13 @@
+# Prometheus alerting rules (synthetic).
+groups:
+- name: edge-gateway
+  rules:
+  - alert: edge_5xx_high
+    expr: sum by (route) (rate(edge_http_responses_total{code=~"5.."}[5m])) / sum by (route) (rate(edge_http_responses_total[5m])) > 0.02
+    for: 3m
+    labels:
+      severity: critical
+      component: edge-gateway
+    annotations:
+      summary: Storefront API 5xx above 2%
+      runbook_url: https://handbook.halden.example/docs/operations/dependency-failures

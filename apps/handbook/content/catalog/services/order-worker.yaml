@@ -2,7 +2,6 @@ id: order-worker
 type: worker
 name: Order Worker
 summary: Consumes order events to request shipping quotes, send confirmations and update order status.
-owner: Fulfilment
 lifecycle: production
 lastVerified: 2026-05-02
 fields: { language: Go, tier: important }
@@ -12,5 +11,3 @@ relations:
   - { type: calls, target: larkhaul, label: HTTPS, failure: { onFailure: degrade, timeoutMs: 5000, retries: 3, behaviour: "Orders wait in awaiting_label and are retried with backoff for 24 hours." } }
   - { type: writesTo, target: orders-db, label: SQL }
   - { type: supports, target: order-fulfilment }
-signals:
-  - { id: order-label-backlog, kind: alert, title: "Orders waiting for a label above 500", severity: ticket, condition: "count(status = awaiting_label) > 500" }

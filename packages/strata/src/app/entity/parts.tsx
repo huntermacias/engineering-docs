@@ -155,4 +155,5 @@ export const onFailureLabel: Record<string, string> = {
   isolate: "isolates",
   queue: "queues work",
   ignore: "unaffected",
+  unknown: "does something nobody has recorded",
 };

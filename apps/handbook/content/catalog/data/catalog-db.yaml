@@ -2,7 +2,6 @@ id: catalog-db
 type: database
 name: Catalog Database
 summary: Relational store for products, variants, media references and price rules.
-owner: Data Infrastructure
 lastVerified: 2026-09-30
 lifecycle: production
 fields: { engine: "PostgreSQL 16, 1 primary + 2 replicas", tier: critical }
@@ -10,4 +9,4 @@ relations:
   - { type: partOf, target: halden-commerce }
 signals:
   - { id: catalog-db-pool, kind: metric, title: "Connection pool usage", query: "sum(pg_pool_in_use{db=\"catalog\"}) / sum(pg_pool_size{db=\"catalog\"})", language: PromQL, diagnoses: [catalog-unavailable] }
-  - { id: catalog-db-pool-saturated, kind: alert, title: "Catalog database pool above 90%", severity: page, condition: "pool usage > 90% for 1 minute", runbook: doc:operations/runbooks/catalog-cache-stampede, diagnoses: [catalog-unavailable] }
+  - { id: catalog-db-pool-saturated, diagnoses: [catalog-unavailable] }

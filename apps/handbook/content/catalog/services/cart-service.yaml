@@ -2,7 +2,6 @@ id: cart-service
 type: service
 name: Cart Service
 summary: Stores shopping carts per session and validates item availability before checkout.
-owner: Checkout
 lifecycle: production
 lastVerified: 2026-11-10
 purpose: Keeps carts fast and durable for seven days without involving the orders database until a customer actually checks out.
@@ -14,6 +13,4 @@ relations:
   - { type: calls, target: inventory-service, label: gRPC, failure: { onFailure: degrade, timeoutMs: 150, behaviour: "Adds items without an availability check and marks the cart unchecked; checkout re-validates (rule C3)." } }
 signals:
   - { id: cart-overview, kind: dashboard, title: "Cart service", where: "Dashboards › Checkout › Cart" }
-verification:
-  tests:
-    - { id: add-item-contract, name: "AddItem contract", kind: contract, covers: [add-cart-item#added, add-cart-item#invalid-quantity, add-cart-item#insufficient-stock], location: "tests/contract/add_item_test.go", runs: every-change }
+verification: {}

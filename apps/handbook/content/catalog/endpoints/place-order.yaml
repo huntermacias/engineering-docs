@@ -1,27 +1,16 @@
 id: place-order
 type: endpoint
-name: Place an order
-summary: Turns the session's cart into an order. Reserves stock, authorises payment, writes the order and its outbox event in one transaction. Safe to retry with the same Idempotency-Key.
+summary: "Turns the session's cart into an order. Reserves stock, authorises payment, writes the order and its outbox event in one transaction. Safe to retry with the same Idempotency-Key."
 owner: Checkout
 lifecycle: production
 lastVerified: 2026-11-02
 purpose: The single most consequential request in Halden. Its design goal is that a customer is charged exactly once and only for stock that exists.
 relations:
-  - { type: partOf, target: storefront-api }
   - { type: routedThrough, target: edge-gateway, failure: { onFailure: fail, behaviour: "No request reaches Halden." } }
   - { type: servedBy, target: checkout-service, failure: { onFailure: fail, timeoutMs: 2000, behaviour: "Returns 503. The client retries with the same key." } }
   - { type: supports, target: checkout }
 interface:
-  protocol: http
-  method: POST
-  path: /v1/checkout/orders
   operation: halden.checkout.v1.CheckoutService/PlaceOrder
-  auth: session
-  idempotent: true
-  params:
-    - { name: Idempotency-Key, in: header, type: string, required: true, pattern: "^[A-Za-z0-9-]{16,64}$", example: chk-3f9a1c7e-5b20-4d11, description: "Unique per checkout attempt. Reuse it only to retry the same request." }
-    - { name: cartId, in: body, type: string, required: true, pattern: "^c-[a-z0-9]{8}$", example: c-7k2m9x4q }
-    - { name: paymentToken, in: body, type: string, required: true, example: pl_tok_visa_4242, description: "Single-use token from the Brightvane payment form. Card numbers never reach Halden." }
   rules:
     - { id: K1, at: checkout-service, text: "A repeat request with the same Idempotency-Key and body returns the original order without charging again." }
     - { id: K2, at: checkout-service, text: "Stock is reserved before payment is attempted, so a customer is never charged for stock that does not exist." }
@@ -34,68 +23,39 @@ interface:
     - { at: inventory-service, kind: persist, title: "Reserve stock", detail: "Keyed by checkout session, so a retried reserve does not double-reserve.", template: "Reserve { checkout_session: \"{Idempotency-Key}\", lines: [...] }", rules: [K2], scenarios: [placed, insufficient-stock, payment-declined, payment-provider-unavailable] }
     - { at: payments-adapter, kind: enrich, title: "Authorise payment", detail: "1.5 s deadline. The provider idempotency key is derived from the checkout key.", template: "Authorise { token: \"{paymentToken}\", amount_minor: 14900, currency: EUR, idempotency: \"{Idempotency-Key}\" }", scenarios: [placed, payment-declined, payment-provider-unavailable], rules: [K3] }
     - { at: orders-db, kind: persist, title: "Write order and outbox event", detail: "One transaction. The relay publishes the event to order-events within about a second.", template: "BEGIN;\nINSERT INTO orders (...) VALUES (...);\nINSERT INTO order_lines (...) VALUES (...);\nINSERT INTO outbox (aggregate_id, type, payload) VALUES (..., 'OrderPlaced', ...);\nCOMMIT;", scenarios: [placed], rules: [K4] }
-    - { at: edge-gateway, kind: respond, title: "Respond", template: "201 Created\nLocation: /v1/orders/o-8f3k2m1q", scenarios: [placed] }
+    - { at: edge-gateway, kind: respond, title: Respond, template: "201 Created\nLocation: /v1/orders/o-8f3k2m1q", scenarios: [placed] }
   response:
     fields:
       - name: orderId
-        type: string
-        lineage: [{ at: checkout-service, field: Order.id, op: copy }, { at: orders, field: id, op: source }]
+        lineage:
+          - { at: checkout-service, field: Order.id, op: copy }
+          - { at: orders, field: id, op: source }
       - name: status
-        type: string
-        lineage: [{ at: checkout-service, field: Order.status, op: copy }, { at: orders, field: status, op: source }]
+        lineage:
+          - { at: checkout-service, field: Order.status, op: copy }
+          - { at: orders, field: status, op: source }
       - name: paymentStatus
-        type: string
-        lineage: [{ at: checkout-service, field: Order.payment_status, op: copy }, { at: orders, field: payment_status, op: source }, { at: payments-adapter, field: AuthorisationResult.status, op: transform, note: "Maps provider states to authorised | captured | voided." }, { at: brightvane, field: authorization.state, op: source }]
+        lineage:
+          - { at: checkout-service, field: Order.payment_status, op: copy }
+          - { at: orders, field: payment_status, op: source }
+          - { at: payments-adapter, field: AuthorisationResult.status, op: transform, note: "Maps provider states to authorised | captured | voided." }
+          - { at: brightvane, field: authorization.state, op: source }
       - name: totalMinor
-        type: integer
-        lineage: [{ at: checkout-service, field: Order.total_minor, op: copy }, { at: orders, field: total_minor, op: source }, { at: order-lines, field: line_total_minor, op: compute, code: "sum(line_total_minor)" }, { at: pricing-service, field: PriceQuote.amount_minor, op: compute, note: "Re-quoted at placement (rule K4)." }]
+        lineage:
+          - { at: checkout-service, field: Order.total_minor, op: copy }
+          - { at: orders, field: total_minor, op: source }
+          - { at: order-lines, field: line_total_minor, op: compute, code: sum(line_total_minor) }
+          - { at: pricing-service, field: PriceQuote.amount_minor, op: compute, note: "Re-quoted at placement (rule K4)." }
       - name: currency
-        type: string
-        lineage: [{ at: orders, field: currency, op: source }]
+        lineage:
+          - { at: orders, field: currency, op: source }
       - name: createdAt
-        type: string
-        lineage: [{ at: orders, field: created_at, op: source }]
+        lineage:
+          - { at: orders, field: created_at, op: source }
   scenarios:
-    - id: placed
-      label: Order placed
-      when: Stock is reserved and the payment is authorised.
-      params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }
-      status: 201
-      latencyMs: 640
-      response: { orderId: o-8f3k2m1q, status: placed, paymentStatus: authorised, totalMinor: 14900, currency: EUR, createdAt: "2026-12-15T18:42:07Z" }
-    - id: duplicate
-      label: Retry with the same key
-      when: The client did not see the first response and retried. Nothing is charged twice (rule K1).
-      params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }
-      status: 201
-      latencyMs: 18
-      response: { orderId: o-8f3k2m1q, status: placed, paymentStatus: authorised, totalMinor: 14900, currency: EUR, createdAt: "2026-12-15T18:42:07Z" }
-    - id: insufficient-stock
-      label: Stock ran out
-      when: Another customer reserved the last unit between cart and checkout.
-      params: { Idempotency-Key: chk-91b0e2aa-77c4-4f0e, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }
-      status: 409
-      error: insufficient-stock
-      latencyMs: 95
-    - id: payment-declined
-      label: Card declined
-      when: The issuer declines the card. The reservation is released.
-      params: { Idempotency-Key: chk-4c2d88f0-1a9e-4b3c, cartId: c-7k2m9x4q, paymentToken: pl_tok_declined_0002 }
-      status: 402
-      error: payment-declined
-      latencyMs: 820
-    - id: payment-provider-unavailable
-      label: Provider timeout
-      when: Brightvane does not answer within 1.5 s or the circuit breaker is open.
-      params: { Idempotency-Key: chk-7e5f1b3d-0c6a-4e99, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }
-      status: 503
-      error: payment-provider-unavailable
-      latencyMs: 1620
-    - id: key-reused
-      label: Key reused for another cart
-      when: A client reuses an Idempotency-Key with a different body.
-      params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-2p8w6n1z, paymentToken: pl_tok_visa_4242 }
-      status: 409
-      error: idempotency-conflict
-      latencyMs: 15
-  errors: [validation-failed, insufficient-stock, payment-declined, payment-provider-unavailable, idempotency-conflict, rate-limited]
+    - { id: placed, params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }, latencyMs: 640 }
+    - { id: duplicate, params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }, latencyMs: 18 }
+    - { id: insufficient-stock, params: { Idempotency-Key: chk-91b0e2aa-77c4-4f0e, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }, latencyMs: 95 }
+    - { id: payment-declined, params: { Idempotency-Key: chk-4c2d88f0-1a9e-4b3c, cartId: c-7k2m9x4q, paymentToken: pl_tok_declined_0002 }, latencyMs: 820 }
+    - { id: payment-provider-unavailable, params: { Idempotency-Key: chk-7e5f1b3d-0c6a-4e99, cartId: c-7k2m9x4q, paymentToken: pl_tok_visa_4242 }, latencyMs: 1620 }
+    - { id: key-reused, params: { Idempotency-Key: chk-3f9a1c7e-5b20-4d11, cartId: c-2p8w6n1z, paymentToken: pl_tok_visa_4242 }, latencyMs: 15 }

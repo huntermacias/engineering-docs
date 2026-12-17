@@ -1,14 +1,10 @@
 - id: invalid-product-id
   type: error
-  name: INVALID_PRODUCT_ID
-  summary: The product id in the path is not a valid Halden product id.
   owner: Edge & Traffic
   lifecycle: production
   relations:
     - { type: raisedBy, target: edge-gateway }
   error:
-    code: INVALID_PRODUCT_ID
-    status: 400
     retryable: false
     meaning: The gateway rejected the request before it reached the catalog service because the id does not match ^p-\d{5}$.
     causes:
@@ -16,18 +12,14 @@
       - { text: "A legacy link with the old numeric ids (retired in API 1.9)." }
     handling: Rejected at the edge; the catalog service never sees the request.
     clientAction: Fix the id. Retrying will not help.
-    example: { error: { code: INVALID_PRODUCT_ID, message: "productId must match ^p-\\d{5}$", requestId: "req_7f3a9c" } }
+    example: { error: { code: INVALID_PRODUCT_ID, message: "productId must match ^p-\\d{5}$", requestId: req_7f3a9c } }
 - id: product-not-found
   type: error
-  name: PRODUCT_NOT_FOUND
-  summary: No active product exists with this id.
   owner: Catalog Platform
   lifecycle: production
   relations:
     - { type: raisedBy, target: catalog-service }
   error:
-    code: PRODUCT_NOT_FOUND
-    status: 404
     grpc: NOT_FOUND
     retryable: false
     meaning: The id is well formed but there is no product with status active (rule R1).
@@ -36,19 +28,15 @@
       - { text: "Stale link from search results or an email campaign." }
     handling: Not-found results are cached for 30 s as negative entries so crawlers cannot bypass the cache.
     clientAction: Show the product-unavailable page. Do not retry.
-    example: { error: { code: PRODUCT_NOT_FOUND, message: "No product p-00000", requestId: "req_19be02" } }
+    example: { error: { code: PRODUCT_NOT_FOUND, message: "No product p-00000", requestId: req_19be02 } }
 - id: catalog-unavailable
   type: error
-  name: CATALOG_UNAVAILABLE
-  summary: Product data could not be loaded from the cache or the database.
   owner: Catalog Platform
   lifecycle: production
   relations:
     - { type: raisedBy, target: catalog-service }
     - { type: raisedBy, target: edge-gateway }
   error:
-    code: CATALOG_UNAVAILABLE
-    status: 503
     grpc: UNAVAILABLE
     retryable: true
     meaning: The product was not in the cache and the catalog database did not answer within the deadline, or the catalog service itself is unreachable.
@@ -60,31 +48,23 @@
     clientAction: Retry with backoff, at most twice.
 - id: validation-failed
   type: error
-  name: VALIDATION_FAILED
-  summary: The request body is missing a field or a value is out of range.
   owner: Edge & Traffic
   lifecycle: production
   relations:
     - { type: raisedBy, target: cart-service }
     - { type: raisedBy, target: checkout-service }
   error:
-    code: VALIDATION_FAILED
-    status: 400
     retryable: false
     meaning: A body field failed validation. The response lists each failing field.
     clientAction: Fix the request.
-    example: { error: { code: VALIDATION_FAILED, message: "quantity must be between 1 and 10", fields: [quantity], requestId: "req_aa01f4" } }
+    example: { error: { code: VALIDATION_FAILED, message: "quantity must be between 1 and 10", fields: [quantity], requestId: req_aa01f4 } }
 - id: insufficient-stock
   type: error
-  name: INSUFFICIENT_STOCK
-  summary: Not enough units are available for the requested quantity.
   owner: Fulfilment
   lifecycle: production
   relations:
     - { type: raisedBy, target: inventory-service }
   error:
-    code: INSUFFICIENT_STOCK
-    status: 409
     grpc: FAILED_PRECONDITION
     retryable: false
     meaning: Available stock across the warehouses serving the region is lower than the requested quantity.
@@ -93,40 +73,32 @@
       - { text: "The product page showed stale availability (it can lag by up to 5 s).", at: inventory-updates }
     handling: Checkout releases any reservation already made for the session.
     clientAction: Show the available quantity and let the customer adjust.
-    example: { error: { code: INSUFFICIENT_STOCK, message: "Only 1 unit of FJ-RJ-M-NVY available", available: 1, requestId: "req_c0de11" } }
+    example: { error: { code: INSUFFICIENT_STOCK, message: "Only 1 unit of FJ-RJ-M-NVY available", available: 1, requestId: req_c0de11 } }
 - id: payment-declined
   type: error
-  name: PAYMENT_DECLINED
-  summary: The payment provider declined the card.
   owner: Payments
   lifecycle: production
   relations:
     - { type: raisedBy, target: payments-adapter }
   error:
-    code: PAYMENT_DECLINED
-    status: 402
     retryable: false
     meaning: Brightvane returned a decline (insufficient funds, suspected fraud, expired card). The adapter maps 14 provider reasons to this one code.
     causes:
       - { text: "Card declined by the issuer.", at: brightvane }
     handling: No order row is written; the stock reservation is released. The decline reason is logged but not returned.
     clientAction: Ask for another payment method. Retrying the same card usually fails again.
-    example: { error: { code: PAYMENT_DECLINED, message: "Payment was declined", requestId: "req_5150aa" } }
+    example: { error: { code: PAYMENT_DECLINED, message: "Payment was declined", requestId: req_5150aa } }
 - id: payment-provider-unavailable
   type: error
-  name: PAYMENT_PROVIDER_UNAVAILABLE
-  summary: The payment provider did not answer in time, or the circuit breaker is open.
   owner: Payments
   lifecycle: production
   relations:
     - { type: raisedBy, target: payments-adapter }
     - { type: raisedBy, target: checkout-service }
   error:
-    code: PAYMENT_PROVIDER_UNAVAILABLE
-    status: 503
     grpc: UNAVAILABLE
     retryable: true
-    meaning: Authorisation did not complete within 1.5 s or the adapter's circuit breaker is open. The customer was not charged.
+    meaning: "Authorisation did not complete within 1.5 s or the adapter's circuit breaker is open. The customer was not charged."
     causes:
       - { text: "Provider latency or outage.", at: brightvane }
       - { text: "Circuit breaker open after 50% errors over 20 requests.", at: payments-adapter }
@@ -134,15 +106,11 @@
     clientAction: Retry with the same Idempotency-Key after a few seconds.
 - id: idempotency-conflict
   type: error
-  name: IDEMPOTENCY_CONFLICT
-  summary: The Idempotency-Key was already used with a different request body.
   owner: Checkout
   lifecycle: production
   relations:
     - { type: raisedBy, target: checkout-service }
   error:
-    code: IDEMPOTENCY_CONFLICT
-    status: 409
     retryable: false
     meaning: An order exists for this key, but its stored request hash differs from this request.
     causes:
@@ -150,15 +118,8 @@
     clientAction: Generate a new key per checkout attempt; reuse it only for retries of the same request.
 - id: rate-limited
   type: error
-  name: RATE_LIMITED
-  summary: The client exceeded its request budget.
   owner: Edge & Traffic
   lifecycle: production
   relations:
     - { type: raisedBy, target: edge-gateway }
-  error:
-    code: RATE_LIMITED
-    status: 429
-    retryable: true
-    meaning: More than 50 requests per second per session, or 600 per minute per IP for anonymous traffic.
-    clientAction: Honour Retry-After.
+  error: { retryable: true, meaning: "More than 50 requests per second per session, or 600 per minute per IP for anonymous traffic.", clientAction: "Honour Retry-After." }

@@ -2,7 +2,6 @@ id: pricing-service
 type: service
 name: Pricing Service
 summary: Computes list and promotional prices per region. Price rules change a few times per day and are cached in-process for 60 seconds.
-owner: Pricing
 lifecycle: production
 lastVerified: 2026-06-03
 purpose: One authority for what a product costs in a region at a given moment, including promotions.
@@ -10,5 +9,3 @@ fields: { language: Kotlin, runtime: Kubernetes, tier: important, repository: ha
 relations:
   - { type: partOf, target: halden-commerce }
   - { type: readsFrom, target: catalog-db, label: SQL, note: "Price rules table.", failure: { onFailure: fail, timeoutMs: 500, behaviour: "Serves rules cached in process for up to 60 s, then PriceQuote fails with UNAVAILABLE." } }
-signals:
-  - { id: pricing-quote-errors, kind: alert, title: "PriceQuote errors above 0.5%", severity: ticket, condition: "error ratio > 0.5% for 10 minutes", description: "Product pages lose their buy button while this fires." }

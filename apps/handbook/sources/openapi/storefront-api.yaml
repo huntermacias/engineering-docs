@@ -1,0 +1,618 @@
+# Storefront API contract. Synthetic example for the Halden handbook.
+openapi: 3.1.0
+info:
+  title: Halden Storefront API
+  version: 1.14.0
+  description: 'Public API of the Halden storefront. Halden is a fictional company: every name, id and value in this document is synthetic.'
+servers:
+- url: https://api.halden.example
+security:
+- sessionCookie: []
+tags:
+- name: catalog
+  description: Product reads. Served by catalog-service.
+- name: cart
+  description: Carts. Served by cart-service.
+- name: checkout
+  description: Order placement. Served by checkout-service.
+paths:
+  /v1/products/{productId}:
+    get:
+      operationId: getProduct
+      summary: Get a product
+      tags:
+      - catalog
+      x-idempotent: true
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        description: Product id. Not a SKU.
+        schema:
+          type: string
+          pattern: ^p-\d{5}$
+          example: p-48213
+      - name: region
+        in: query
+        description: Pricing and availability region. Defaults to the session's region, then EU.
+        schema:
+          type: string
+          enum:
+          - EU
+          - UK
+          - false
+          default: EU
+      - name: Accept-Language
+        in: header
+        description: Language for the title. Unsupported languages fall back to English.
+        schema:
+          type: string
+          enum:
+          - en
+          - de
+          - nb
+          default: en
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetProductResponse'
+              examples:
+                hit:
+                  summary: Cache hit
+                  description: The product document is fresh in the catalog cache. About 97% of requests.
+                  value:
+                    id: p-48213
+                    title: Fjell rain jacket, waterproof
+                    brand: Example Outfitters
+                    price:
+                      amountMinor: 14900
+                      compareAtMinor: 18900
+                      currency: EUR
+                    availability: low_stock
+                    purchasable: true
+                    variants:
+                    - sku: FJ-RJ-S-NVY
+                      label: S · Navy
+                    - sku: FJ-RJ-M-NVY
+                      label: M · Navy
+                    - sku: FJ-RJ-L-NVY
+                      label: L · Navy
+                    images:
+                    - https://img.halden.example/p/48213/front.jpg
+                    - https://img.halden.example/p/48213/back.jpg
+                    updatedAt: '2026-12-01T09:14:22Z'
+                miss:
+                  summary: Cache miss
+                  description: The entry expired or was evicted. The document is rebuilt from the catalog database and stored again.
+                  value:
+                    id: p-48213
+                    title: Fjell rain jacket, waterproof
+                    brand: Example Outfitters
+                    price:
+                      amountMinor: 14900
+                      compareAtMinor: 18900
+                      currency: EUR
+                    availability: low_stock
+                    purchasable: true
+                    variants:
+                    - sku: FJ-RJ-S-NVY
+                      label: S · Navy
+                    - sku: FJ-RJ-M-NVY
+                      label: M · Navy
+                    - sku: FJ-RJ-L-NVY
+                      label: L · Navy
+                    images:
+                    - https://img.halden.example/p/48213/front.jpg
+                    - https://img.halden.example/p/48213/back.jpg
+                    updatedAt: '2026-12-01T09:14:22Z'
+                localized:
+                  summary: German, UK pricing
+                  description: A German-language request for the UK region. Same cache entry, different title and price.
+                  value:
+                    id: p-48213
+                    title: Fjell Regenjacke, wasserdicht
+                    brand: Example Outfitters
+                    price:
+                      amountMinor: 12900
+                      compareAtMinor: null
+                      currency: GBP
+                    availability: in_stock
+                    purchasable: true
+                    variants:
+                    - sku: FJ-RJ-S-NVY
+                      label: S · Navy
+                    - sku: FJ-RJ-M-NVY
+                      label: M · Navy
+                    - sku: FJ-RJ-L-NVY
+                      label: L · Navy
+                    images:
+                    - https://img.halden.example/p/48213/front.jpg
+                    - https://img.halden.example/p/48213/back.jpg
+                    updatedAt: '2026-12-01T09:14:22Z'
+                pricing-degraded:
+                  summary: Pricing unavailable
+                  description: The pricing service does not answer within 80 ms. The product is still served, without a price.
+                  value:
+                    id: p-48213
+                    title: Fjell rain jacket, waterproof
+                    brand: Example Outfitters
+                    price: null
+                    availability: low_stock
+                    purchasable: false
+                    variants:
+                    - sku: FJ-RJ-S-NVY
+                      label: S · Navy
+                    - sku: FJ-RJ-M-NVY
+                      label: M · Navy
+                    - sku: FJ-RJ-L-NVY
+                      label: L · Navy
+                    images:
+                    - https://img.halden.example/p/48213/front.jpg
+                    - https://img.halden.example/p/48213/back.jpg
+                    updatedAt: '2026-12-01T09:14:22Z'
+        '400':
+          description: Bad request
+          x-error-codes:
+          - code: INVALID_PRODUCT_ID
+            summary: The product id in the path is not a valid Halden product id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalid-id:
+                  summary: Malformed id
+                  description: The client passes a SKU instead of a product id. Rejected at the edge.
+                  value:
+                    error:
+                      code: INVALID_PRODUCT_ID
+                      message: productId must match ^p-\d{5}$
+                      requestId: req_7f3a9c
+        '404':
+          description: Not found
+          x-error-codes:
+          - code: PRODUCT_NOT_FOUND
+            summary: No active product exists with this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                not-found:
+                  summary: Retired product
+                  description: The id is valid but the product is retired. The negative result is cached for 30 s.
+                  value:
+                    error:
+                      code: PRODUCT_NOT_FOUND
+                      message: No product p-00000
+                      requestId: req_19be02
+        '429':
+          description: Too many requests
+          x-error-codes:
+          - code: RATE_LIMITED
+            summary: The client exceeded its request budget.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service unavailable
+          x-error-codes:
+          - code: CATALOG_UNAVAILABLE
+            summary: Product data could not be loaded from the cache or the database.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                catalog-unavailable:
+                  summary: Database saturated
+                  description: The entry is missing and the catalog database cannot take another connection, as during a cache stampede.
+                  value:
+                    error:
+                      code: CATALOG_UNAVAILABLE
+                      message: Product data is temporarily unavailable
+                      requestId: req_3d81e0
+  /v1/carts/{cartId}/items:
+    post:
+      operationId: addCartItem
+      summary: Add an item to a cart
+      tags:
+      - cart
+      x-idempotent: false
+      parameters:
+      - name: cartId
+        in: path
+        required: true
+        description: Cart id from the session. Carts belong to one session.
+        schema:
+          type: string
+          pattern: ^c-[a-z0-9]{8}$
+          example: c-7k2m9x4q
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - sku
+              - quantity
+              properties:
+                sku:
+                  description: Variant SKU from the product's variants.
+                  type: string
+                  example: FJ-RJ-M-NVY
+                quantity:
+                  description: Units to add. Lines are capped at 10 units.
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  example: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddCartItemResponse'
+              examples:
+                added:
+                  summary: Item added
+                  description: Stock is available and the cart has room.
+                  value:
+                    cartId: c-7k2m9x4q
+                    items:
+                    - sku: FJ-RJ-M-NVY
+                      quantity: 1
+                    itemCount: 1
+                    availabilityChecked: true
+                inventory-degraded:
+                  summary: Inventory slow
+                  description: The inventory service does not answer within 150 ms.
+                  value:
+                    cartId: c-7k2m9x4q
+                    items:
+                    - sku: FJ-RJ-M-NVY
+                      quantity: 1
+                    itemCount: 1
+                    availabilityChecked: false
+        '400':
+          description: Bad request
+          x-error-codes:
+          - code: VALIDATION_FAILED
+            summary: The request body is missing a field or a value is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalid-quantity:
+                  summary: Quantity out of range
+                  description: The client asks for more than 10 units on one line.
+                  value:
+                    error:
+                      code: VALIDATION_FAILED
+                      message: quantity must be between 1 and 10
+                      fields:
+                      - quantity
+                      requestId: req_aa01f4
+        '409':
+          description: Conflict
+          x-error-codes:
+          - code: INSUFFICIENT_STOCK
+            summary: Not enough units are available for the requested quantity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                insufficient-stock:
+                  summary: Not enough stock
+                  description: Fewer units are available than requested.
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Only 1 unit of FJ-RJ-M-NVY available
+                      available: 1
+                      requestId: req_c0de11
+        '429':
+          description: Too many requests
+          x-error-codes:
+          - code: RATE_LIMITED
+            summary: The client exceeded its request budget.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/checkout/orders:
+    post:
+      operationId: placeOrder
+      summary: Place an order
+      tags:
+      - checkout
+      x-idempotent: true
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique per checkout attempt. Reuse it only to retry the same request.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9-]{16,64}$
+          example: chk-3f9a1c7e-5b20-4d11
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - cartId
+              - paymentToken
+              properties:
+                cartId:
+                  type: string
+                  pattern: ^c-[a-z0-9]{8}$
+                  example: c-7k2m9x4q
+                paymentToken:
+                  description: Single-use token from the Brightvane payment form. Card numbers never reach Halden.
+                  type: string
+                  example: pl_tok_visa_4242
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceOrderResponse'
+              examples:
+                placed:
+                  summary: Order placed
+                  description: Stock is reserved and the payment is authorised.
+                  value:
+                    orderId: o-8f3k2m1q
+                    status: placed
+                    paymentStatus: authorised
+                    totalMinor: 14900
+                    currency: EUR
+                    createdAt: '2026-12-15T18:42:07Z'
+                duplicate:
+                  summary: Retry with the same key
+                  description: The client did not see the first response and retried. Nothing is charged twice (rule K1).
+                  value:
+                    orderId: o-8f3k2m1q
+                    status: placed
+                    paymentStatus: authorised
+                    totalMinor: 14900
+                    currency: EUR
+                    createdAt: '2026-12-15T18:42:07Z'
+        '400':
+          description: Bad request
+          x-error-codes:
+          - code: VALIDATION_FAILED
+            summary: The request body is missing a field or a value is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '402':
+          description: Payment required
+          x-error-codes:
+          - code: PAYMENT_DECLINED
+            summary: The payment provider declined the card.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                payment-declined:
+                  summary: Card declined
+                  description: The issuer declines the card. The reservation is released.
+                  value:
+                    error:
+                      code: PAYMENT_DECLINED
+                      message: Payment was declined
+                      requestId: req_5150aa
+        '409':
+          description: Conflict
+          x-error-codes:
+          - code: INSUFFICIENT_STOCK
+            summary: Not enough units are available for the requested quantity.
+          - code: IDEMPOTENCY_CONFLICT
+            summary: The Idempotency-Key was already used with a different request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                insufficient-stock:
+                  summary: Stock ran out
+                  description: Another customer reserved the last unit between cart and checkout.
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Only 1 unit of FJ-RJ-M-NVY available
+                      available: 1
+                      requestId: req_c0de11
+                key-reused:
+                  summary: Key reused for another cart
+                  description: A client reuses an Idempotency-Key with a different body.
+                  value:
+                    error:
+                      code: IDEMPOTENCY_CONFLICT
+                      message: Idempotency-Key was used with a different request
+                      requestId: req_0b77c2
+        '429':
+          description: Too many requests
+          x-error-codes:
+          - code: RATE_LIMITED
+            summary: The client exceeded its request budget.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service unavailable
+          x-error-codes:
+          - code: PAYMENT_PROVIDER_UNAVAILABLE
+            summary: The payment provider did not answer in time, or the circuit breaker is open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                payment-provider-unavailable:
+                  summary: Provider timeout
+                  description: Brightvane does not answer within 1.5 s or the circuit breaker is open.
+                  value:
+                    error:
+                      code: PAYMENT_PROVIDER_UNAVAILABLE
+                      message: Payment could not be completed, you were not charged
+                      requestId: req_e2a417
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: halden_session
+      description: Anonymous sessions are allowed.
+  schemas:
+    GetProductResponse:
+      type: object
+      properties:
+        id:
+          description: Product id, as requested.
+          type: string
+        title:
+          description: Title in the requested language, or English.
+          type: string
+        brand:
+          description: Display brand.
+          type: string
+        price:
+          description: Regional price including any active promotion.
+          type:
+          - object
+          - 'null'
+          properties:
+            amountMinor:
+              description: Price to pay, in minor units (cents, pence, øre).
+              type: integer
+            compareAtMinor:
+              description: Price before the promotion, shown struck through.
+              type:
+              - integer
+              - 'null'
+            currency:
+              description: ISO 4217 code for the region.
+              type: string
+        availability:
+          description: Coarse stock signal for the region.
+          type: string
+          enum:
+          - in_stock
+          - low_stock
+          - out_of_stock
+        purchasable:
+          description: Whether the add-to-cart button is enabled.
+          type: boolean
+        variants:
+          description: Purchasable variants in display order.
+          type: array
+          items:
+            type: object
+            properties:
+              sku:
+                description: Stock keeping unit. Use this in cart requests.
+                type: string
+              label:
+                description: Customer-facing label such as "M · Navy".
+                type: string
+        images:
+          description: Absolute image URLs.
+          type: array
+          items:
+            type: string
+        updatedAt:
+          description: Last change to the product or its variants. Not affected by price or stock changes.
+          type: string
+          format: date-time
+    AddCartItemResponse:
+      type: object
+      properties:
+        cartId:
+          description: Cart id.
+          type: string
+        items:
+          description: Lines in the cart after the change.
+          type: array
+          items:
+            type: object
+            properties:
+              sku:
+                type: string
+              quantity:
+                type: integer
+        itemCount:
+          description: Total units across all lines.
+          type: integer
+        availabilityChecked:
+          description: False when the inventory check timed out (rule C3).
+          type: boolean
+    PlaceOrderResponse:
+      type: object
+      properties:
+        orderId:
+          description: Order id, o- followed by eight characters.
+          type: string
+        status:
+          description: Order status. Always placed in this response.
+          type: string
+          enum:
+          - placed
+          - paid
+          - shipped
+          - cancelled
+        paymentStatus:
+          description: Payment state at placement.
+          type: string
+          enum:
+          - authorised
+          - captured
+          - voided
+        totalMinor:
+          description: Amount charged, in minor units, re-quoted at placement.
+          type: integer
+        currency:
+          description: ISO 4217 code.
+          type: string
+        createdAt:
+          description: When the order was written.
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          - requestId
+          properties:
+            code:
+              type: string
+              description: Stable, documented error code.
+            message:
+              type: string
+              description: Human-readable; do not parse.
+            requestId:
+              type: string
+              description: Quote this when reporting a problem.
+          additionalProperties: true

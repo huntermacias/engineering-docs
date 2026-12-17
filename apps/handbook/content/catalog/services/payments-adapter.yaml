@@ -2,20 +2,15 @@ id: payments-adapter
 type: service
 name: Payments Adapter
 summary: Translates Halden payment requests to the Brightvane provider API, enforces idempotency and maps provider errors to stable codes.
-owner: Payments
 lifecycle: production
 lastVerified: 2026-09-12
 tags: [pci-scope]
-purpose: Keeps the payment provider's API, error vocabulary and outages from leaking into the rest of Halden, and keeps card data out of it entirely.
+purpose: "Keeps the payment provider's API, error vocabulary and outages from leaking into the rest of Halden, and keeps card data out of it entirely."
 fields: { language: Java, runtime: Kubernetes, tier: critical, repository: halden/payments-adapter, oncall: payments-primary }
 relations:
   - { type: partOf, target: halden-commerce }
-  - type: calls
-    target: brightvane
-    label: HTTPS
-    note: "Circuit breaker opens at 50% errors over 20 requests."
-    failure: { onFailure: fail, timeoutMs: 1400, retries: 0, behaviour: "Returns UNAVAILABLE; checkout maps it to 503 PAYMENT_PROVIDER_UNAVAILABLE.", circuitBreaker: "Opens at 50% errors over 20 requests; half-open after 30 s.", error: payment-provider-unavailable }
+  - { type: calls, target: brightvane, label: HTTPS, note: "Circuit breaker opens at 50% errors over 20 requests.", failure: { onFailure: fail, timeoutMs: 1400, retries: 0, behaviour: "Returns UNAVAILABLE; checkout maps it to 503 PAYMENT_PROVIDER_UNAVAILABLE.", circuitBreaker: "Opens at 50% errors over 20 requests; half-open after 30 s.", error: payment-provider-unavailable } }
 signals:
   - { id: brightvane-latency, kind: metric, title: "Provider latency", query: "histogram_quantile(0.95, sum by (le) (rate(brightvane_request_seconds_bucket[5m])))", language: PromQL }
-  - { id: brightvane-circuit-open, kind: alert, title: "Brightvane circuit breaker open", severity: page, condition: "breaker state = open for 1 minute", runbook: doc:operations/runbooks/payment-provider-outage, diagnoses: [payment-provider-unavailable] }
+  - { id: brightvane-circuit-open, diagnoses: [payment-provider-unavailable] }
   - { id: payments-decline-ratio, kind: metric, title: "Decline ratio by reason", query: "sum by (reason) (rate(payments_declines_total[15m]))", language: PromQL, diagnoses: [payment-declined] }

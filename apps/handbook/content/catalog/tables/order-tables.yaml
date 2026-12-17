@@ -1,47 +1,16 @@
 - id: orders
   type: table
-  name: orders
   summary: System of record for orders. One row per placed order.
   owner: Checkout
   lifecycle: production
   lastVerified: 2026-11-02
-  relations:
-    - { type: storedIn, target: orders-db }
-  columns:
-    - { name: id, type: text, key: primary, description: "Order id, o- followed by eight characters." }
-    - { name: idempotency_key, type: text, key: unique, description: "Client-supplied key. A repeat with the same key returns this order." }
-    - { name: request_hash, type: text, description: "Hash of the request body, used to detect a reused key with a different body." }
-    - { name: customer_email, type: text, pii: true, description: "Contact email. Personal data; masked in logs." }
-    - { name: status, type: "text (placed | paid | shipped | cancelled)" }
-    - { name: payment_status, type: "text (authorised | captured | voided)" }
-    - { name: total_minor, type: bigint, description: "Sum of order_lines.line_total_minor at placement." }
-    - { name: currency, type: "char(3)" }
-    - { name: created_at, type: timestamptz }
 - id: order-lines
   type: table
-  name: order_lines
   summary: Items of an order, with the price that was charged at placement.
   owner: Checkout
   lifecycle: production
-  relations:
-    - { type: storedIn, target: orders-db }
-  columns:
-    - { name: order_id, type: text, key: foreign, references: orders.id }
-    - { name: sku, type: text }
-    - { name: quantity, type: integer }
-    - { name: unit_price_minor, type: bigint, description: "Price quoted at placement, not the current price." }
-    - { name: line_total_minor, type: bigint }
 - id: outbox
   type: table
-  name: outbox
   summary: Transactional outbox. Order events are written in the same transaction as the order and relayed to order-events.
   owner: Checkout
   lifecycle: production
-  relations:
-    - { type: storedIn, target: orders-db }
-  columns:
-    - { name: id, type: bigint, key: primary }
-    - { name: aggregate_id, type: text, description: "Order id; used as the message key." }
-    - { name: type, type: text, description: "OrderPlaced, OrderPaid, …" }
-    - { name: payload, type: jsonb }
-    - { name: published_at, type: timestamptz, nullable: true, description: "Null until the relay has published the event." }

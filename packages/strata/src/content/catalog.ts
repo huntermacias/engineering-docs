@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from "yaml";
 import { z } from "zod";
 import type { EntityTypeConfig, SiteConfig } from "../config/schema";
 import { ContentError, formatZodIssues } from "./errors";
 import {
-  assessmentSchema, columnSchema, developSchema, errorFacetSchema, type FailureBehaviour, failureSchema, interfaceSchema,
+  assessmentSchema, attestationSchema, columnSchema, unknownSchema, developSchema, errorFacetSchema, type FailureBehaviour, failureSchema, interfaceSchema,
   signalSchema, verificationSchema,
 } from "./facets";
 import { readContentFile, toRel, walk } from "./fs";
+import { type Drift, type ImportOrigin, mergeEntity, type Override, type Raw } from "./merge";
 
 export const entitySchema = z
   .object({
@@ -45,6 +48,10 @@ export const entitySchema = z
     develop: developSchema.optional(),
     verification: verificationSchema.optional(),
     assessment: assessmentSchema.optional(),
+    /** Independent confirmations of facts on this entity. */
+    attestations: z.array(attestationSchema).default([]),
+    /** Things someone looked into and nobody knows. Different from simply missing. */
+    unknowns: z.array(unknownSchema).default([]),
   })
   .strict();
 
@@ -63,8 +70,24 @@ export interface Relation {
   edge: "sync" | "async" | "data" | "none";
 }
 
+/** Where an entity's knowledge came from. */
+export interface EntityProvenance {
+  /** The file a person maintains for this entity, if any. */
+  authoredFile?: string;
+  /** Import sources that contributed to this entity. */
+  imports: ImportOrigin[];
+  /** Leaf paths that came from an import. */
+  derived: Map<string, ImportOrigin>;
+  /** Leaf paths a person wrote. */
+  declared: Set<string>;
+  overrides: Override[];
+  drift: Drift[];
+}
+
 export interface Entity extends EntityInput {
+  /** The authored file, or where one would go if a person annotates this entity. */
   file: string;
+  provenance: EntityProvenance;
   url: string;
   typeConfig: EntityTypeConfig;
   outgoing: Relation[];
@@ -75,8 +98,29 @@ export interface Entity extends EntityInput {
   lines: Record<string, number>;
 }
 
+export interface CatalogOrphan {
+  file: string;
+  line?: number;
+  entityId: string;
+  path: string;
+  what: string;
+}
+
+export interface ImportSourceInfo {
+  id: string;
+  importer: string;
+  file: string;
+  inputs: string[];
+  /** Date the source's content last changed, from strata.lock. */
+  asOf?: string;
+}
+
 export interface Catalog {
   entities: Map<string, Entity>;
+  /** Authored annotations whose imported subject no longer exists. */
+  orphans: CatalogOrphan[];
+  /** Import sources present in the catalog. */
+  imports: ImportSourceInfo[];
   types: EntityTypeConfig[];
   byType(type: string): Entity[];
 }
@@ -103,61 +147,176 @@ function validateFields(entity: EntityInput, type: EntityTypeConfig, file: strin
   }
 }
 
-export function loadCatalog(contentRoot: string, config: SiteConfig, basePath = ""): Catalog {
+export const GENERATED_DIR = path.join("catalog", ".imported");
+export const LOCK_FILE = "strata.lock";
+
+export interface LockEntry {
+  importer: string;
+  inputs: string[];
+  inputDigest: string;
+  outputDigest: string;
+  importerVersion: number;
+  asOf: string;
+}
+
+export interface LockFile {
+  version: 1;
+  sources: Record<string, LockEntry>;
+}
+
+export function sha256(text: string) {
+  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
+}
+
+export function readLock(projectRoot: string): LockFile | undefined {
+  const file = path.join(projectRoot, LOCK_FILE);
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as LockFile;
+  } catch {
+    throw new ContentError(LOCK_FILE, "is not valid JSON", "Re-run `strata import` to regenerate it.");
+  }
+}
+
+interface ParsedFile {
+  file: string;
+  items: unknown[];
+  keyLines(i: number): Record<string, number>;
+}
+
+function parseYamlFile(contentRoot: string, abs: string): ParsedFile & { doc: unknown } {
+  const file = toRel(contentRoot, abs);
+  const text = readContentFile(contentRoot, abs);
+  const counter = new LineCounter();
+  const doc = parseDocument(text, { lineCounter: counter, prettyErrors: true });
+  if (doc.errors.length) {
+    const err = doc.errors[0]!;
+    const line = err.linePos?.[0]?.line;
+    throw new ContentError(file, `not valid YAML${line ? ` at line ${line}` : ""}: ${err.message.split("\n")[0]}`);
+  }
+  const raw: unknown = doc.toJS();
+  const items = Array.isArray(raw) ? raw : [raw];
+  const nodes = isSeq(doc.contents) ? doc.contents.items : [doc.contents];
+  const keyLines = (i: number): Record<string, number> => {
+    const node = nodes[i];
+    const out: Record<string, number> = {};
+    if (isMap(node)) {
+      for (const pair of node.items) {
+        if (isScalar(pair.key) && pair.key.range) out[String(pair.key.value)] = counter.linePos(pair.key.range[0]).line;
+      }
+      if (node.range) out._start = counter.linePos(node.range[0]).line;
+    }
+    return out;
+  };
+  return { file, items, keyLines, doc: raw };
+}
+
+const generatedHeaderSchema = z
+  .object({
+    source: z.string(),
+    importer: z.string(),
+    inputs: z.array(z.string()).default([]),
+    entities: z.array(z.record(z.string(), z.unknown())).default([]),
+  })
+  .strict();
+
+/** Reads generated files and checks each against strata.lock, so a hand edit cannot pass silently. */
+function loadGenerated(contentRoot: string, projectRoot: string) {
+  const dir = path.join(contentRoot, GENERATED_DIR);
+  const fragments = new Map<string, { value: Raw; origin: ImportOrigin }[]>();
+  const imports: ImportSourceInfo[] = [];
+  if (!fs.existsSync(dir)) return { fragments, imports };
+  const lock = readLock(projectRoot);
+  const files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort();
+  for (const name of files) {
+    const abs = path.join(dir, name);
+    const file = toRel(contentRoot, abs);
+    const text = readContentFile(contentRoot, abs);
+    const parsed = parseYamlFile(contentRoot, abs);
+    const header = generatedHeaderSchema.safeParse(parsed.doc);
+    if (!header.success) throw new ContentError(file, `is not a valid generated file\n${formatZodIssues(header.error.issues)}`, "Generated files are written by `strata import`. Do not edit them.");
+    const entry = lock?.sources[header.data.source];
+    if (!entry) throw new ContentError(file, `source "${header.data.source}" is not in ${LOCK_FILE}`, "Run `strata import` to regenerate generated files and the lock file together.");
+    if (entry.outputDigest !== sha256(text)) {
+      throw new ContentError(file, "was changed by hand: it no longer matches strata.lock", "Generated files are overwritten on every import. Put your change in an authored file with the same entity id, then run `strata import`.");
+    }
+    const origin: ImportOrigin = { source: header.data.source, importer: header.data.importer, file };
+    imports.push({ id: header.data.source, importer: header.data.importer, file, inputs: header.data.inputs, asOf: entry.asOf });
+    for (const value of header.data.entities) {
+      const id = String(value.id ?? "");
+      if (!id) throw new ContentError(file, "contains an entity without an id");
+      const list = fragments.get(id) ?? [];
+      list.push({ value: value as Raw, origin });
+      fragments.set(id, list);
+    }
+  }
+  return { fragments, imports };
+}
+
+export function loadCatalog(contentRoot: string, config: SiteConfig, basePath = "", projectRoot = path.dirname(contentRoot)): Catalog {
   const types = config.catalog.entityTypes;
   const typeById = new Map(types.map((t) => [t.id, t]));
   const relationTypes = config.catalog.relationTypes;
   const entities = new Map<string, Entity>();
+  const orphans: CatalogOrphan[] = [];
 
-  const files = walk(path.join(contentRoot, "catalog"), (f) => /\.ya?ml$/.test(f));
-  for (const abs of files) {
-    const file = toRel(contentRoot, abs);
-    const text = readContentFile(contentRoot, abs);
-    const counter = new LineCounter();
-    const doc = parseDocument(text, { lineCounter: counter, prettyErrors: true });
-    if (doc.errors.length) {
-      const err = doc.errors[0]!;
-      const line = err.linePos?.[0]?.line;
-      throw new ContentError(file, `not valid YAML${line ? ` at line ${line}` : ""}: ${err.message.split("\n")[0]}`);
+  const { fragments, imports } = loadGenerated(contentRoot, projectRoot);
+
+  // Authored entities, keyed by id. Generated files live in a dot folder that walk() skips.
+  const authored = new Map<string, { raw: Raw; file: string; lines: Record<string, number>; index: number; count: number }>();
+  for (const abs of walk(path.join(contentRoot, "catalog"), (f) => /\.ya?ml$/.test(f))) {
+    const parsed = parseYamlFile(contentRoot, abs);
+    parsed.items.forEach((item, i) => {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+        throw new ContentError(parsed.file, `invalid entity${parsed.items.length > 1 ? ` at index ${i}` : ""}: expected a mapping`);
+      }
+      const raw = item as Raw;
+      const id = String(raw.id ?? "");
+      if (!id) throw new ContentError(parsed.file, `invalid entity${parsed.items.length > 1 ? ` at index ${i}` : ""}\n  id: Required`);
+      if (authored.has(id)) throw new ContentError(parsed.file, `duplicate entity id "${id}" (also defined in ${authored.get(id)!.file})`);
+      authored.set(id, { raw, file: parsed.file, lines: parsed.keyLines(i), index: i, count: parsed.items.length });
+    });
+  }
+
+  const typeDir = (type: string) => (typeById.get(type)?.plural ?? `${type}s`).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+  for (const id of new Set([...fragments.keys(), ...authored.keys()])) {
+    const imported = fragments.get(id) ?? [];
+    const own = authored.get(id);
+    if (own && !imported.length && own.raw.type === undefined && own.raw.name === undefined) {
+      // An annotation whose imported subject is gone (or was never there).
+      orphans.push({ file: own.file, line: own.lines._start, entityId: id, path: "", what: `entity "${id}"` });
+      continue;
     }
-    const raw: unknown = doc.toJS();
-    const items = Array.isArray(raw) ? raw : [raw];
-    const nodes = isSeq(doc.contents) ? doc.contents.items : [doc.contents];
-    const keyLines = (i: number): Record<string, number> => {
-      const node = nodes[i];
-      const out: Record<string, number> = {};
-      if (isMap(node)) {
-        for (const pair of node.items) {
-          if (isScalar(pair.key) && pair.key.range) out[String(pair.key.value)] = counter.linePos(pair.key.range[0]).line;
-        }
-        if (node.range) out._start = counter.linePos(node.range[0]).line;
-      }
-      return out;
-    };
-    items.forEach((item, i) => {
-      const result = entitySchema.safeParse(item);
-      if (!result.success) {
-        throw new ContentError(file, `invalid entity${items.length > 1 ? ` at index ${i}` : ""}\n${formatZodIssues(result.error.issues)}`);
-      }
-      const input = result.data;
-      const typeConfig = typeById.get(input.type);
-      if (!typeConfig) {
-        throw new ContentError(file, `entity "${input.id}" has unknown type "${input.type}"`, `Configured types: ${types.map((t) => t.id).join(", ")}`);
-      }
-      if (entities.has(input.id)) {
-        throw new ContentError(file, `duplicate entity id "${input.id}" (also defined in ${entities.get(input.id)!.file})`);
-      }
-      validateFields(input, typeConfig, file);
-      entities.set(input.id, {
-        ...input,
-        file,
-        url: `${basePath}/catalog/${input.type}/${input.id}/`,
-        typeConfig,
-        outgoing: [],
-        incoming: [],
-        documentedIn: [],
-        lines: keyLines(i),
-      });
+    const merged = mergeEntity(imported, own?.raw);
+    if (!own && merged.value.type === undefined) {
+      // Imported facts (alerts, tests, owners) for an id no entity has.
+      orphans.push({ file: imported[0]!.origin.file, entityId: id, path: "", what: `imported facts for "${id}", which no catalog entity has` });
+      continue;
+    }
+    const file = own?.file ?? imported[0]!.origin.file;
+    const result = entitySchema.safeParse(merged.value);
+    if (!result.success) {
+      throw new ContentError(file, `invalid entity${own && own.count > 1 ? ` at index ${own.index}` : ""}${imported.length ? ` "${id}" (after merging imports)` : ""}\n${formatZodIssues(result.error.issues)}`);
+    }
+    const input = result.data;
+    const typeConfig = typeById.get(input.type);
+    if (!typeConfig) {
+      throw new ContentError(file, `entity "${input.id}" has unknown type "${input.type}"`, `Configured types: ${types.map((t) => t.id).join(", ")}`);
+    }
+    validateFields(input, typeConfig, file);
+    for (const o of merged.orphans) orphans.push({ file: own!.file, line: own!.lines.interface ?? own!.lines[o.path.split(/[.[]/)[0]!] ?? own!.lines._start, entityId: id, path: o.path, what: o.what });
+    const origins = [...new Map(imported.map((f) => [f.origin.source, f.origin])).values()];
+    entities.set(input.id, {
+      ...input,
+      file: own?.file ?? `content/catalog/${typeDir(input.type)}/${input.id}.yaml`,
+      provenance: { authoredFile: own?.file, imports: origins, derived: merged.derived, declared: merged.declared, overrides: merged.overrides, drift: merged.drift },
+      url: `${basePath}/catalog/${input.type}/${input.id}/`,
+      typeConfig,
+      outgoing: [],
+      incoming: [],
+      documentedIn: [],
+      lines: own?.lines ?? {},
     });
   }
 
@@ -188,6 +347,8 @@ export function loadCatalog(contentRoot: string, config: SiteConfig, basePath = 
 
   return {
     entities,
+    orphans,
+    imports,
     types,
     byType: (type) => [...entities.values()].filter((e) => e.type === type).sort((a, b) => a.name.localeCompare(b.name)),
   };

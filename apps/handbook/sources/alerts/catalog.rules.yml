@@ -1,0 +1,62 @@
+# Prometheus alerting rules (synthetic).
+groups:
+- name: catalog-service
+  rules:
+  - alert: CatalogGetProductLatencyHigh
+    expr: histogram_quantile(0.99, sum by (le) (rate(catalog_get_product_seconds_bucket[5m]))) > 0.15
+    for: 5m
+    labels:
+      severity: critical
+      component: catalog-service
+    annotations:
+      summary: GetProduct p99 above 150 ms
+      runbook_url: https://handbook.halden.example/docs/operations/runbooks/catalog-cache-stampede
+  - alert: CatalogErrorRateHigh
+    expr: sum(rate(catalog_grpc_requests_total{rpc="GetProduct", code=~"Unavailable|Internal|DeadlineExceeded"}[5m])) / sum(rate(catalog_grpc_requests_total{rpc="GetProduct"}[5m])) > 0.01
+    for: 3m
+    labels:
+      severity: critical
+      component: catalog-service
+    annotations:
+      summary: Product read errors above 1%
+      runbook_url: https://handbook.halden.example/docs/operations/dependency-failures
+  - alert: CatalogConsumerLag
+    expr: max(kafka_consumergroup_lag_seconds{group="catalog-service", topic="inventory-updates"}) > 30
+    for: 10m
+    labels:
+      severity: warning
+      component: catalog-service
+    annotations:
+      summary: inventory-updates consumer lag above 30 s
+      description: Availability on product pages is going stale.
+- name: catalog-cache
+  rules:
+  - alert: CatalogCacheHitRatioLow
+    expr: sum(rate(catalog_cache_hits_total[1m])) / sum(rate(catalog_cache_requests_total[1m])) < 0.9
+    for: 2m
+    labels:
+      severity: critical
+      component: catalog-cache
+    annotations:
+      summary: Catalog cache hit ratio below 90%
+      runbook_url: https://handbook.halden.example/docs/operations/runbooks/catalog-cache-stampede
+  - alert: CatalogCacheMemoryHigh
+    expr: max(redis_memory_used_bytes{cluster="catalog-cache"}) / max(redis_memory_max_bytes{cluster="catalog-cache"}) > 0.85
+    for: 30m
+    labels:
+      severity: warning
+      component: catalog-cache
+    annotations:
+      summary: Cache memory above 85%
+      description: Evictions will start lowering the hit ratio.
+- name: catalog-db
+  rules:
+  - alert: CatalogDbPoolSaturated
+    expr: max(pg_pool_in_use{pool="catalog-ro"}) / max(pg_pool_size{pool="catalog-ro"}) > 0.9
+    for: 1m
+    labels:
+      severity: critical
+      component: catalog-db
+    annotations:
+      summary: Catalog database pool above 90%
+      runbook_url: https://handbook.halden.example/docs/operations/runbooks/catalog-cache-stampede

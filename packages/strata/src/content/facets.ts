@@ -113,6 +113,13 @@ export const scenarioSchema = z
     note: z.string().optional(),
     /** This scenario is what a request with invalid parameters produces. */
     invalidParams: z.boolean().default(false),
+    /**
+     * What makes this scenario distinctive: response field paths and rule ids a
+     * test must assert to count as testing it. Derived when omitted.
+     */
+    expects: z.array(z.string()).optional(),
+    /** The scenario represents this entity failing. A test must inject that failure to fully exercise it. */
+    failureOf: z.string().optional(),
   })
   .strict();
 
@@ -169,8 +176,9 @@ export const failureSchema = z
      *          dependency fail, and those are modelled at the endpoint level
      * queue    work is delayed, not lost (asynchronous)
      * ignore   no effect on the dependent's behaviour
+     * unknown  someone looked and nobody knows; impact assumes the worst and says so
      */
-    onFailure: z.enum(["fail", "fallback", "degrade", "isolate", "queue", "ignore"]),
+    onFailure: z.enum(["fail", "fallback", "degrade", "isolate", "queue", "ignore", "unknown"]),
     behaviour: z.string(),
     /** Secondary consequence worth knowing, e.g. load moving elsewhere. */
     sideEffect: z.string().optional(),
@@ -267,6 +275,22 @@ export const testSchema = z
     status: z.enum(["passing", "flaky", "failing", "planned"]).default("passing"),
     runs: z.enum(["every-change", "nightly", "pre-release", "manual", "continuous"]).optional(),
     note: z.string().optional(),
+    /** Response field paths and rule ids this test actually checks. */
+    asserts: z.array(z.string()).default([]),
+    /** Entities whose failure the test injects for real (not mocked). */
+    injects: z.array(z.string()).default([]),
+    /** Latest recorded result, usually imported from a test report. */
+    lastRun: z
+      .object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        result: z.enum(["passed", "failed", "skipped"]),
+        durationMs: z.number().optional(),
+        /** Runs in the report history, and how many of them failed. */
+        runs: z.number().int().optional(),
+        failures: z.number().int().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -282,6 +306,27 @@ export const verificationSchema = z
   .strict();
 
 export type VerificationFacet = z.output<typeof verificationSchema>;
+
+// ── Attestations and unknowns ──────────────────────────────────────────────
+
+export const attestationSchema = z
+  .object({
+    /** What was confirmed: a path into this entity, e.g. "relations[pricing-service].failure", or a short sentence. */
+    claim: z.string(),
+    method: z.enum(["test", "drill", "incident", "review", "observation"]),
+    by: z.string(),
+    on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD"),
+    /** A doc, test or signal ref recording it. */
+    record: z.string().optional(),
+    /** Where the confirmation holds, e.g. "EU region only". */
+    scope: z.string().optional(),
+    caveat: z.string().optional(),
+  })
+  .strict();
+
+export type Attestation = z.output<typeof attestationSchema>;
+
+export const unknownSchema = z.object({ about: z.string(), note: z.string().optional() }).strict();
 
 // ── Assessment ─────────────────────────────────────────────────────────────
 

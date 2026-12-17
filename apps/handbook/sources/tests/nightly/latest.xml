@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="halden-nightly">
+  <testsuite name="checkout-service" tests="1" failures="0" errors="0" skipped="0" time="48.700" timestamp="2026-12-17T02:00:11">
+    <testcase name="Provider timeout releases stock @id payment-timeout-chaos @kind chaos @covers place-order#payment-provider-unavailable,payments-adapter @asserts K3 @injects payments-adapter" classname="checkout-service" time="48.700"/>
+  </testsuite>
+</testsuites>

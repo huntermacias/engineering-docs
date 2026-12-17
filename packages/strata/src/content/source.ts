@@ -89,7 +89,7 @@ export function getSource(project: StrataProject): Source {
 
   const nav = buildNavTree(contentRoot, docsDir, docs);
   const reading = flattenPages(nav);
-  const catalog = loadCatalog(contentRoot, project.config);
+  const catalog = loadCatalog(contentRoot, project.config, "", project.root);
   const glossary = loadGlossary(contentRoot);
 
   const bySlug = new Map(docs.map((d) => [d.slug.join("/"), d]));
