@@ -35,5 +35,9 @@ entities:
     owner: Pricing
   - id: session-store
     owner: Edge & Traffic
+  - id: taxonomy-db
+    owner: Data Infrastructure
+  - id: taxonomy-service
+    owner: Catalog Platform
   - id: web-storefront
     owner: Storefront Experience

@@ -15,6 +15,8 @@ tags:
   description: Carts. Served by cart-service.
 - name: checkout
   description: Order placement. Served by checkout-service.
+- name: taxonomy
+  description: Category navigation. Served by taxonomy-service.
 paths:
   /v1/products/{productId}:
     get:
@@ -216,6 +218,63 @@ paths:
                       code: CATALOG_UNAVAILABLE
                       message: Product data is temporarily unavailable
                       requestId: req_3d81e0
+  /v1/categories:
+    get:
+      operationId: listCategories
+      summary: List categories
+      description: The whole category tree as one flat list, ordered for navigation. About 25 categories.
+      tags:
+      - taxonomy
+      x-idempotent: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCategoriesResponse'
+              examples:
+                warm:
+                  summary: Warm cache
+                  description: The list is in the cache and has not expired.
+                  value:
+                    categories:
+                    - id: 1
+                      slug: outerwear
+                      name: Outerwear
+                      parentId: null
+                      sortOrder: 10
+                      active: true
+                    - id: 2
+                      slug: rain-jackets
+                      name: Rain jackets
+                      parentId: 1
+                      sortOrder: 11
+                      active: true
+                    - id: 3
+                      slug: insulated-jackets
+                      name: Insulated jackets
+                      parentId: 1
+                      sortOrder: 12
+                      active: true
+        '500':
+          description: Internal error
+          x-error-codes:
+          - code: INTERNAL
+            summary: An unexpected exception reached the controller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Service unavailable
+          x-error-codes:
+          - code: TAXONOMY_UNAVAILABLE
+            summary: The list is not cached and the taxonomy database cannot be reached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/carts/{cartId}/items:
     post:
       operationId: addCartItem
@@ -481,6 +540,45 @@ components:
       name: halden_session
       description: Anonymous sessions are allowed.
   schemas:
+    ListCategoriesResponse:
+      type: object
+      required:
+      - categories
+      properties:
+        categories:
+          description: Every category, active or not, ordered by sortOrder.
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    Category:
+      type: object
+      required:
+      - id
+      - slug
+      - name
+      - sortOrder
+      - active
+      properties:
+        id:
+          description: Category id.
+          type: integer
+        slug:
+          description: URL segment, unique.
+          type: string
+        name:
+          description: Display name (English).
+          type: string
+        parentId:
+          description: Parent category id; null for top-level categories.
+          type:
+          - integer
+          - 'null'
+        sortOrder:
+          description: Position in navigation, ascending.
+          type: integer
+        active:
+          description: Inactive categories are hidden by the storefront but still returned.
+          type: boolean
     GetProductResponse:
       type: object
       properties:

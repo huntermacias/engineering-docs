@@ -1,0 +1,168 @@
+id: taxonomy-service
+type: service
+name: Taxonomy Service
+summary: Serves the storefront's category navigation. Keeps the whole category list as one cache entry in front of a small PostgreSQL table.
+lifecycle: production
+lastVerified: 2026-12-12
+tags: [cache-aside, reference-data]
+purpose: Category navigation is on every storefront page but changes a few times a month. This service makes it a single cache read instead of a database query per page view.
+responsibilities: ["Serve GET /v1/categories with every category, ordered for navigation.", "Keep the cached list no more than 60 seconds behind the categories table."]
+nonGoals: ["Building the category tree. Clients nest categories by parentId.", "Hiding inactive categories. The storefront does that, so old links keep resolving.", "Product counts per category. Search owns those."]
+fields: { language: "Java 21", runtime: Kubernetes, tier: important, repository: halden/taxonomy-service, oncall: catalog-primary, version: "2026.12.3" }
+relations:
+  - { type: partOf, target: halden-commerce }
+  - { type: readsFrom, target: catalog-cache, label: GET/SET, note: "Shares the catalog cache cluster. Lettuce client, 50 ms command timeout.", failure: { onFailure: fallback, timeoutMs: 50, behaviour: "Treats a failed read as a miss and loads the list from the taxonomy database.", sideEffect: "Every request then queries the database; the pool of 10 connections per instance becomes the limit." } }
+  - { type: readsFrom, target: taxonomy-db, label: SQL, note: "HikariCP, 10 connections per instance, 3 s connection timeout.", failure: { onFailure: degrade, timeoutMs: 3000, behaviour: "Requests answered from the cache are unaffected for up to 60 s. A miss returns 503 TAXONOMY_UNAVAILABLE.", error: taxonomy-unavailable } }
+anatomy:
+  stack: "Java 21 · Spring Boot 3.4 · Gradle · Spring Data Redis (Lettuce) · JdbcTemplate · HikariCP · Actuator"
+  parts:
+    - id: controller
+      kind: controller
+      name: CategoryController
+      file: src/main/java/halden/taxonomy/web/CategoryController.java
+      does: "Maps GET /v1/categories to the service and wraps the list in a response envelope. No logic."
+      calls: [service]
+      language: java
+      code: |
+        @GetMapping("/v1/categories")
+        public CategoriesResponse list() {
+            return new CategoriesResponse(categories.findAll());
+        }
+    - id: service
+      kind: service
+      name: CategoryService
+      file: src/main/java/halden/taxonomy/CategoryService.java
+      does: "Cache-aside read of the whole list under one key. On a miss, loads through InFlightLoads so concurrent misses in this instance share one query."
+      calls: [cache-client, flight, repository]
+      language: java
+      code: |
+        public List<Category> findAll() {
+            String cached = redis.opsForValue().get(CACHE_KEY);       // "categories::all"
+            if (cached != null) {
+                return json.readValue(cached, CATEGORY_LIST);         // hit
+            }
+            return inFlight.load(CACHE_KEY, () -> {                   // since 2026.12.2
+                List<Category> categories = repository.findAll();
+                redis.opsForValue().set(CACHE_KEY, json.writeValueAsString(categories), ttl);
+                return categories;
+            });
+        }
+    - id: flight
+      kind: service
+      name: InFlightLoads
+      file: src/main/java/halden/taxonomy/InFlightLoads.java
+      does: "Per-key single flight: the first miss starts the load, later misses for the same key in the same JVM wait for its result. Added in 2026.12.2. Does nothing across instances."
+      language: java
+      code: |
+        private final ConcurrentHashMap<String, CompletableFuture<List<Category>>> loads = new ConcurrentHashMap<>();
+
+        List<Category> load(String key, Supplier<List<Category>> loader) {
+            CompletableFuture<List<Category>> mine = new CompletableFuture<>();
+            CompletableFuture<List<Category>> running = loads.putIfAbsent(key, mine);
+            if (running != null) return running.join();               // someone is loading: wait
+            try {
+                List<Category> result = loader.get();
+                mine.complete(result);
+                return result;
+            } catch (RuntimeException e) {
+                mine.completeExceptionally(e);
+                throw e;
+            } finally {
+                loads.remove(key, mine);
+            }
+        }
+    - id: cache-client
+      kind: client
+      name: StringRedisTemplate
+      does: "Spring Data Redis over Lettuce. GET and SET with EX; values are strings, so serialization is explicit in the service."
+    - id: repository
+      kind: repository
+      name: CategoryRepository
+      file: src/main/java/halden/taxonomy/CategoryRepository.java
+      does: "One JdbcTemplate query for the whole table. Counts every query in taxonomy.repository.queries, which is how the stampede experiment measures duplicates."
+      calls: [mapper, taxonomy-db]
+      language: java
+      code: |
+        private final AtomicLong queries = new AtomicLong();          // exported as taxonomy.repository.queries
+
+        public List<Category> findAll() {
+            queries.incrementAndGet();
+            delay.apply();                                            // TAXONOMY_REPOSITORY_DELAY_MS, local profile only
+            return jdbc.query(FIND_ALL, mapper);
+        }
+    - id: mapper
+      kind: mapper
+      name: CategoryRowMapper
+      file: src/main/java/halden/taxonomy/CategoryRowMapper.java
+      does: "Maps snake_case columns to the Category record. Reads parent_id as a nullable Long so a top-level category stays null instead of becoming 0."
+      language: java
+      code: |
+        public Category mapRow(ResultSet rs, int row) throws SQLException {
+            return new Category(
+                rs.getLong("id"),
+                rs.getString("slug"),
+                rs.getString("name"),
+                rs.getObject("parent_id", Long.class),               // not getLong(): NULL would become 0
+                rs.getInt("sort_order"),
+                rs.getBoolean("active"));
+        }
+    - id: model
+      kind: model
+      name: Category
+      file: src/main/java/halden/taxonomy/Category.java
+      does: "The record serialized into the cache and the response. Field names are the JSON names."
+      language: java
+      code: |
+        public record Category(Long id, String slug, String name, Long parentId, int sortOrder, boolean active) {}
+claims:
+  - id: cache-aside
+    kind: performance
+    text: "After one request loads the list, requests in the next 60 seconds are answered from the cache without querying the database."
+    about: [catalog-cache/categories-all, taxonomy-db]
+  - id: coalesced-misses
+    kind: behaviour
+    text: "Within one instance, concurrent misses wait for a single database load. Across replicas each instance loads once, so a cold key costs at most one query per instance."
+    about: [catalog-cache/categories-all, taxonomy-service/flight, taxonomy-db]
+    revisions:
+      - until: 2026-12-12
+        text: "Concurrent misses on the category list are coordinated: one request loads it from the database and the others wait for that result."
+        because: "A staging run with three replicas made three queries. The coordination added in 2026.12.2 is per instance, so the old wording overstated it."
+  - id: stale-bound
+    kind: consistency
+    text: "A category edit reaches the storefront within 60 seconds."
+    about: [catalog-cache/categories-all, categories]
+  - id: empty-is-cached
+    kind: data
+    text: "An empty categories table is cached like any other result: after a faulty migration is fixed, the empty list keeps being served until the entry expires."
+    about: [catalog-cache/categories-all, categories]
+signals:
+  - { id: taxonomy-overview, kind: dashboard, title: "Taxonomy service", where: "Dashboards › Catalog › Taxonomy", description: "Request rate and latency, cache hit ratio, repository queries per second and Hikari pool usage." }
+  - { id: taxonomy-repository-queries, kind: metric, title: "Repository queries", query: "sum(rate(taxonomy_repository_queries_total[1m]))", language: PromQL, description: "One per cache miss when coalescing works. A burst equal to the replica count after a flush is expected; more is a stampede." }
+  - { id: taxonomy-logs, kind: logs, title: "Taxonomy service errors", query: "{service=\"taxonomy-service\"} | json | level=\"ERROR\"", language: LogQL }
+develop:
+  environments: [local, staging, production]
+  run:
+    - { label: "Start Redis and PostgreSQL", command: "docker compose up -d redis postgres", note: "Redis on 6379 and PostgreSQL on 5432, seeded with the 25 synthetic categories from migration 0002." }
+    - { label: "Run the service", command: "./gradlew bootRun --args='--spring.profiles.active=local'", note: "API on :8080, Actuator on :8081/actuator." }
+    - { label: "Inspect the cache", command: "open http://localhost:5540", note: "Redis Insight, connected to localhost:6379. The list is one STRING key." }
+  test:
+    - { label: "Unit tests", command: "./gradlew test" }
+    - { label: "Integration tests (Testcontainers)", command: "./gradlew integrationTest" }
+    - { label: "Stampede workload", command: "k6 run sources/experiments/category-stampede/stampede.js" }
+  debug:
+    - { title: "See what is cached", text: "The value is the JSON array the service will deserialize.", command: "redis-cli GET 'categories::all' | jq '.[0:3]'" }
+    - { title: "Time left before expiry", text: "-2 means the key does not exist; the next request will query the database.", command: "redis-cli TTL 'categories::all'" }
+    - { title: "Force a miss", text: "The next request reloads from the database and writes a new entry.", command: "redis-cli DEL 'categories::all'" }
+    - { title: "Count database queries", text: "Compare before and after a burst of requests.", command: "curl -s localhost:8081/actuator/metrics/taxonomy.repository.queries | jq '.measurements[0].value'" }
+  config:
+    - { key: TAXONOMY_CACHE_TTL, description: "Lifetime of categories::all.", default: "60s", env: { local: "60s", staging: "60s", production: "60s" }, affects: [catalog-cache] }
+    - { key: TAXONOMY_SINGLE_FLIGHT, description: "Concurrent misses in one instance share a single load (2026.12.2 and later).", default: "true", env: { local: "true", staging: "true", production: "true" }, affects: [taxonomy-db] }
+    - { key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE, description: "Database connections per instance.", default: "10", env: { local: "10", staging: "10", production: "10" }, affects: [taxonomy-db] }
+    - { key: SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT, description: "How long a request waits for a connection before failing.", default: "3000", env: { local: "3000", staging: "3000", production: "3000" }, affects: [taxonomy-db] }
+    - { key: TAXONOMY_REPOSITORY_DELAY_MS, description: "Artificial delay before each query, for experiments. The service refuses to start with a non-zero value outside the local profile.", default: "0", env: { local: "0", staging: "0", production: "0" }, affects: [taxonomy-db] }
+    - { key: SPRING_DATASOURCE_PASSWORD, description: "Database credentials, injected from the secret store.", secret: true, env: { local: dev-only, staging: "secret store", production: "secret store" }, affects: [taxonomy-db] }
+verification:
+  tests:
+    - { id: category-cache-aside-integration, command: "./gradlew integrationTest --tests CategoryCacheIT", note: "Asserts the body of a cold and a warm request and that the second made no query. Does not exercise concurrency." }
+  data:
+    - { name: "Category seed", description: "25 synthetic categories, one inactive.", command: "docker compose run --rm migrate" }

@@ -6,8 +6,8 @@
       "inputs": [
         "sources/openapi/storefront-api.yaml"
       ],
-      "inputDigest": "sha256:e9c11565c7671e8d1d9a5ccab83cbe46bb6fd6795151b9ae255a01e6fddfd40c",
-      "outputDigest": "sha256:2120b6481e407ed2c23bf4d69222f0b84c6f91d838833be1f1e116bfdd974396",
+      "inputDigest": "sha256:0a6d105dcc16981a3561eaa0b15f3ee4288d6f362fd9a72114d2ffc577df1aa5",
+      "outputDigest": "sha256:9b67fe5ac584ef6c54ce599dbdcd1a1c0047b6f24546c0c38c6310c31dc6a6f7",
       "importerVersion": 1,
       "asOf": "2026-12-17"
     },
@@ -49,6 +49,17 @@
       "importerVersion": 1,
       "asOf": "2026-12-17"
     },
+    "taxonomy-db-schema": {
+      "importer": "postgres",
+      "inputs": [
+        "sources/migrations/taxonomy-db/0001_categories.sql",
+        "sources/migrations/taxonomy-db/0002_seed_categories.sql"
+      ],
+      "inputDigest": "sha256:358be77ddeb1570effcbf32ee17c5a02c1f146cbab10946c9f263ca3aa89dec2",
+      "outputDigest": "sha256:91a5dbc1b70094ac9054c343e3462bc237ff37a66ddc17388c54683d614549e9",
+      "importerVersion": 1,
+      "asOf": "2026-12-17"
+    },
     "alert-rules": {
       "importer": "prometheus",
       "inputs": [
@@ -73,8 +84,8 @@
         "sources/tests/ci/history/2026-12-15-1748.xml",
         "sources/tests/ci/history/2026-12-16-1502.xml"
       ],
-      "inputDigest": "sha256:76d247d27af7e46ca8d44f199d31fa7d3ce1a798d08936613ae6e7902e7b6cc9",
-      "outputDigest": "sha256:3008b0d4b882dbab19013023d45489aa790d8839ecd68588e822dfe32a61ab8c",
+      "inputDigest": "sha256:0ddb757e2557a1b90193ccf354572725c0c93fa3be3a5baf0892fb338829de5a",
+      "outputDigest": "sha256:10b1a21c16c8ec2ede3bf141508f534af886989c5b13912c07bbb8442a45130e",
       "importerVersion": 1,
       "asOf": "2026-12-17"
     },
@@ -106,8 +117,8 @@
       "inputs": [
         "sources/CODEOWNERS"
       ],
-      "inputDigest": "sha256:4eb26f0851c452c6a7d8390f9a620a4f390eedcc13d939af6267a1a1bd0bc057",
-      "outputDigest": "sha256:1e4402434216804b495794f98552354e099e2c03885ee65bf52ed753106a73ed",
+      "inputDigest": "sha256:f264029e632b305c1eb7dc0892562e7735e9525f29aa7cc2763c4e627d2ae317",
+      "outputDigest": "sha256:d28058b2f563177365ff9fd70987c51cfba11d06c6336aacf6a9a3c9b811d606",
       "importerVersion": 1,
       "asOf": "2026-12-17"
     }

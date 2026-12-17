@@ -1,0 +1,45 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-11-local-single-flight",
+  "date": "2026-12-11",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "local",
+    "description": "laptop, one instance, Redis 7 and PostgreSQL 16 in Docker"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.2",
+    "commit": "8b51e7a"
+  },
+  "conditions": {
+    "vus": 100,
+    "pattern": "burst",
+    "delay_ms": 500,
+    "replicas": 1,
+    "strategy": "single-flight"
+  },
+  "results": {
+    "requests": 100,
+    "db_queries": 1,
+    "cache_hits": 0,
+    "p50_ms": 528,
+    "p95_ms": 561,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#coalesced-misses",
+      "verdict": "supports",
+      "note": "One request loaded; the other 99 waited on the same in-flight future and returned its result. Latency is unchanged because every request still waits for one load."
+    }
+  ],
+  "tool": {
+    "name": "k6",
+    "version": "1.4"
+  },
+  "notes": "Repeated at 200 virtual users: 1 query, p95 574 ms (see the next run).",
+  "synthetic": true
+}

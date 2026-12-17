@@ -1,0 +1,44 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-08-local-sequential",
+  "date": "2026-12-08",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "local",
+    "description": "laptop, one instance, Redis 7 and PostgreSQL 16 in Docker"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.1",
+    "commit": "3f0c2d1"
+  },
+  "conditions": {
+    "vus": 1,
+    "pattern": "sequential",
+    "delay_ms": 500,
+    "replicas": 1,
+    "strategy": "none"
+  },
+  "results": {
+    "requests": 10,
+    "db_queries": 1,
+    "cache_hits": 9,
+    "p50_ms": 4,
+    "p95_ms": 509,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#cache-aside",
+      "verdict": "supports",
+      "note": "The first request loaded and cached the list; the next nine were hits and the query counter moved by one."
+    }
+  ],
+  "tool": {
+    "name": "curl loop"
+  },
+  "notes": "Baseline before any concurrency. p95 is the one cold request (500 ms artificial delay plus the query).",
+  "synthetic": true
+}

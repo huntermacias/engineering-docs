@@ -5,6 +5,7 @@ import { lognormalFromQuantiles, zipf } from "../src/sim/distributions";
 import { EventQueue } from "../src/sim/queue";
 import { Simulator } from "../src/sim/engine";
 import { Histogram } from "../src/sim/histogram";
+import { simulateStampede, STAMPEDE_DEFAULTS } from "../src/sim/models/stampede";
 
 const base: CacheScenarioInput = {
   model: "cache-expiration",
@@ -209,5 +210,46 @@ describe("cache model", () => {
     }), { maxEvents: 2_000_000 });
     expect(["completed", "event-budget"]).toContain(r.stop);
     expect(r.summary.succeeded).toBeGreaterThan(0); // hits never happen with failure=1, but warm start serves until first expiry
+  });
+});
+
+describe("stampede model", () => {
+  const run = (p: Partial<import("../src/sim/models/stampede").StampedeParams>) => simulateStampede({ ...STAMPEDE_DEFAULTS, ...p });
+
+  it("sequential requests after a cold start make one query", () => {
+    const r = run({ pattern: "sequential", requests: 10 });
+    expect(r.queries).toBe(1);
+    expect(r.hits).toBe(9);
+  });
+  it("without coordination, a burst inside the load window queries once per request", () => {
+    expect(run({ delayMs: 500 }).queries).toBe(100);
+  });
+  it("a shorter load window lets later arrivals hit", () => {
+    const r = run({ delayMs: 0 });
+    expect(r.queries).toBeLessThan(100);
+    expect(r.queries + r.hits).toBe(100);
+  });
+  it("single flight costs one query per replica", () => {
+    expect(run({ strategy: "single-flight" }).queries).toBe(1);
+    expect(run({ strategy: "single-flight", replicas: 3 }).queries).toBe(3);
+  });
+  it("a distributed lock costs one query across replicas while the lock outlives the load", () => {
+    expect(run({ strategy: "distributed-lock", replicas: 3, lockTtlMs: 2000 }).queries).toBe(1);
+  });
+  it("stale-while-revalidate answers from the stale copy and refreshes once in the background", () => {
+    const r = run({ strategy: "stale-while-revalidate", cacheState: "expired" });
+    expect(r.stale).toBe(100);
+    expect(r.backgroundQueries).toBe(1);
+    expect(r.p95).toBeLessThan(50);
+  });
+  it("a warm key makes no queries", () => {
+    expect(run({ cacheState: "warm" }).queries).toBe(0);
+  });
+  it("pool timeouts appear only when the delay holds a connection", () => {
+    expect(run({}).errors).toBe(0);
+    expect(run({ delayHoldsConnection: true }).errors).toBeGreaterThan(0);
+  });
+  it("is deterministic for a seed", () => {
+    expect(run({ seed: 3, delayMs: 0 })).toEqual(run({ seed: 3, delayMs: 0 }));
   });
 });

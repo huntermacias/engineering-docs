@@ -1,0 +1,282 @@
+id: list-categories
+summary: Returns every storefront category in navigation order. Served from a single cache entry; a miss reloads the whole table.
+owner: Catalog Platform
+lifecycle: production
+lastVerified: 2026-12-12
+purpose: Builds the storefront's category menu on every page. Small, read constantly, changed rarely, which makes it the textbook case for caching the whole collection under one key.
+relations:
+  - { type: routedThrough, target: edge-gateway, failure: { onFailure: fail, behaviour: "No request reaches Halden." } }
+  - { type: servedBy, target: taxonomy-service, failure: { onFailure: fail, timeoutMs: 5000, behaviour: "Returns 503; the storefront renders its built-in fallback menu.", error: taxonomy-unavailable } }
+  - { type: supports, target: product-discovery }
+interface:
+  rules:
+    - { id: T1, at: taxonomy-service, text: "Inactive categories are returned with active false. Hiding them is the storefront's job, so links to archived categories keep resolving." }
+    - { id: T2, at: taxonomy-service, text: "The list is served exactly as stored, ordered by sort_order. The service does not build a tree; clients nest by parentId." }
+  pipeline:
+    - at: edge-gateway
+      kind: receive
+      title: "Request arrives"
+      detail: "No parameters. The gateway forwards to the taxonomy service with a 5 s deadline."
+      ms: 0.8
+      data: { kind: http, label: "HTTP request", value: "GET /v1/categories HTTP/1.1\nHost: api.halden.example\nAccept: application/json" }
+    - at: taxonomy-service
+      part: controller
+      kind: route
+      title: "CategoryController.list()"
+      detail: "Spring MVC maps the route. The controller delegates and wraps the result; it holds no logic."
+      ms: 0.2
+      data: { kind: code, label: "Controller", value: "@GetMapping(\"/v1/categories\")\npublic CategoriesResponse list() {\n    return new CategoriesResponse(categories.findAll());\n}" }
+
+    # ── Cache read ────────────────────────────────────────────────────────
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "GET categories::all"
+      detail: "One round trip to the cache cluster. The whole list is one STRING value, so there is no partial hit."
+      decision: "Key present: hit"
+      ms: 0.6
+      scenarios: [warm]
+      cache: { key: categories-all, before: "present · written 35 s ago · 25 s to live", after: "unchanged" }
+      data: { kind: kv, label: "Cache entry", meta: { type: STRING, ttl: "25 s", size: "3.1 KB" }, value: "[{\"id\":1,\"slug\":\"outerwear\",\"name\":\"Outerwear\",\"parentId\":null,\"sortOrder\":10,\"active\":true},\n {\"id\":2,\"slug\":\"rain-jackets\",\"name\":\"Rain jackets\",\"parentId\":1,\"sortOrder\":11,\"active\":true},\n {\"id\":3,\"slug\":\"insulated-jackets\",\"name\":\"Insulated jackets\",\"parentId\":1,\"sortOrder\":12,\"active\":true},\n … 22 more]" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "GET categories::all"
+      detail: "The entry was written before the rename. Nothing tells the cache the row changed; it will serve the old name until the entry expires."
+      decision: "Key present: hit, with data older than the table"
+      ms: 0.6
+      scenarios: [stale]
+      cache: { key: categories-all, before: "present · written 35 s ago · 25 s to live", after: "unchanged" }
+      data: { kind: kv, label: "Cache entry (old name)", meta: { type: STRING, ttl: "25 s", size: "3.1 KB" }, value: "[{\"id\":1,\"slug\":\"outerwear\",\"name\":\"Outerwear\",\"parentId\":null,\"sortOrder\":10,\"active\":true},\n {\"id\":2,\"slug\":\"rain-jackets\",\"name\":\"Rain jackets\",\"parentId\":1,\"sortOrder\":11,\"active\":true},\n … 23 more]\n\n-- categories row 2 now:  name = 'Rain shells'  (renamed 20 s ago)" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "GET categories::all"
+      detail: "No entry: the first request after a deploy or flush, or after eviction."
+      decision: "Key absent: miss"
+      ms: 0.5
+      scenarios: [cold, empty, db-down, slow-db, concurrent, replicas]
+      cache: { key: categories-all, before: "absent", after: "absent until the load finishes" }
+      data: { kind: kv, label: "Cache entry", meta: { type: "—", ttl: "-2 (no such key)" }, value: "(nil)" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "GET categories::all"
+      detail: "Redis removed the key when its TTL reached zero. From the service's point of view this is the same as a cold cache: the next request pays for the reload."
+      decision: "Key expired: miss"
+      ms: 0.5
+      scenarios: [expired]
+      cache: { key: categories-all, before: "expired 0.4 s ago", after: "absent until the load finishes" }
+      data: { kind: kv, label: "Cache entry", meta: { type: "—", ttl: "-2 (expired)" }, value: "(nil)" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "GET categories::all fails"
+      detail: "Lettuce cannot connect within 50 ms and StringRedisTemplate throws RedisConnectionFailureException. The design says the service treats this as a miss, but findAll() has no catch for it. Read from the code, the exception reaches the controller. Nobody has run this; the planned experiment will."
+      decision: "Connection refused: exception (predicted)"
+      ms: 50
+      predicted: true
+      scenarios: [cache-down]
+      cache: { key: categories-all, before: "unreachable", after: "unreachable" }
+      data: { kind: text, label: "Exception (predicted)", value: "org.springframework.data.redis.RedisConnectionFailureException:\n  Unable to connect to catalog-cache:6379\n    at CategoryService.findAll(CategoryService.java:31)" }
+
+    # ── Hit path ──────────────────────────────────────────────────────────
+    - at: taxonomy-service
+      part: service
+      kind: transform
+      title: "Deserialize the cached JSON"
+      detail: "Jackson reads the string back into records. This is the only work on a hit; nothing touches the database."
+      ms: 0.3
+      scenarios: [warm, stale]
+      data: { kind: object, label: "List<Category>", value: "List<Category> (25)\n  [0] Category[id=1, slug=outerwear, name=Outerwear, parentId=null, sortOrder=10, active=true]\n  [1] Category[id=2, slug=rain-jackets, name=Rain jackets, parentId=1, sortOrder=11, active=true]\n  [2] Category[id=3, slug=insulated-jackets, name=Insulated jackets, parentId=1, sortOrder=12, active=true]\n  …" }
+
+    # ── Miss path ─────────────────────────────────────────────────────────
+    - at: taxonomy-service
+      part: flight
+      kind: compute
+      title: "Start the load"
+      detail: "InFlightLoads finds no load running for this key in this instance, so this request becomes the loader. Other misses that arrive now will wait for it."
+      decision: "No load in flight: this request loads"
+      ms: 0.05
+      scenarios: [cold, expired, empty, db-down, slow-db]
+    - at: taxonomy-service
+      part: flight
+      kind: compute
+      title: "Join the load already in flight"
+      detail: "99 of the 100 requests find a load running and wait on its CompletableFuture instead of querying. In the recorded run on 2026.12.2, one request queried and the rest waited about 505 ms."
+      decision: "Load in flight: wait for its result"
+      ms: 505
+      observed: "run:category-stampede/2026-12-11-local-single-flight"
+      scenarios: [concurrent]
+    - at: taxonomy-service
+      part: flight
+      kind: compute
+      title: "Join the load, per instance"
+      detail: "The burst is spread over three replicas. Each instance has its own InFlightLoads, so each starts one load: three queries for one key. Requests on the same instance still wait."
+      decision: "One loader per instance: 3 loads"
+      ms: 507
+      observed: "run:category-stampede/2026-12-12-staging-replicas"
+      scenarios: [replicas]
+    - at: taxonomy-db
+      from: taxonomy-service/repository
+      kind: fetch
+      title: "SELECT the whole table"
+      detail: "CategoryRepository increments taxonomy.repository.queries and runs one query. 25 rows, primary-key ordered by an index on sort_order."
+      ms: 4
+      scenarios: [cold, expired, empty, concurrent, replicas]
+      data: { kind: sql, label: "Query", value: "SELECT id, slug, name, parent_id, sort_order, active\nFROM categories\nORDER BY sort_order" }
+    - at: taxonomy-db
+      from: taxonomy-service/repository
+      kind: fetch
+      title: "SELECT the whole table (slow)"
+      detail: "The database answers, but each query takes about 2 s (a long-running migration holds locks). The request waits; every other miss in that window would start its own query if single flight were off."
+      ms: 2000
+      scenarios: [slow-db]
+      data: { kind: sql, label: "Query", value: "SELECT id, slug, name, parent_id, sort_order, active\nFROM categories\nORDER BY sort_order\n-- 2,013 ms" }
+    - at: taxonomy-db
+      from: taxonomy-service/repository
+      kind: fetch
+      title: "Wait for a connection"
+      detail: "HikariCP cannot open a connection and gives up after the 3 s connection timeout. Nothing is cached, so the next request tries again."
+      decision: "No connection in 3 s: SQLTransientConnectionException"
+      ms: 3000
+      scenarios: [db-down]
+      data: { kind: text, label: "Exception", value: "java.sql.SQLTransientConnectionException:\n  HikariPool-1 - Connection is not available, request timed out after 3000ms." }
+    - at: taxonomy-service
+      part: mapper
+      kind: transform
+      title: "Map rows to records"
+      detail: "Column names become record fields: sort_order to sortOrder, parent_id to parentId. parent_id is read as a nullable Long; getLong would turn NULL into 0 and make every top-level category a child of a category that does not exist."
+      ms: 0.2
+      scenarios: [cold, expired, concurrent, replicas, slow-db]
+      data: { kind: rows, label: "Rows returned (4 of 25)", value: [{ id: 1, slug: outerwear, name: Outerwear, parent_id: null, sort_order: 10, active: true }, { id: 2, slug: rain-jackets, name: Rain jackets, parent_id: 1, sort_order: 11, active: true }, { id: 3, slug: insulated-jackets, name: Insulated jackets, parent_id: 1, sort_order: 12, active: true }, { id: 25, slug: archive-2024, name: Archive 2024, parent_id: null, sort_order: 90, active: false }] }
+    - at: taxonomy-service
+      part: mapper
+      kind: transform
+      title: "Map rows to records"
+      detail: "Zero rows map to an empty list. Nothing distinguishes an empty table from a table that was emptied by mistake."
+      ms: 0.05
+      scenarios: [empty]
+      data: { kind: rows, label: "Rows returned", value: [] }
+    - at: taxonomy-service
+      part: service
+      kind: transform
+      title: "Serialize for the cache"
+      detail: "Jackson writes the records as one JSON array. Record component names become the JSON field names, which is why the cache and the response use the same names."
+      ms: 0.4
+      scenarios: [cold, expired, concurrent, replicas, slow-db]
+      data: { kind: json, label: "String written to the cache", value: "[{\"id\":1,\"slug\":\"outerwear\",\"name\":\"Outerwear\",\"parentId\":null,\"sortOrder\":10,\"active\":true},{\"id\":2,\"slug\":\"rain-jackets\",\"name\":\"Rain jackets\",\"parentId\":1,\"sortOrder\":11,\"active\":true}, … ]   // 3,148 bytes" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "SET categories::all EX 60"
+      detail: "The entry lives for 60 s from now. Until then every request in every instance is a hit."
+      ms: 0.6
+      scenarios: [cold, expired, concurrent, replicas, slow-db]
+      cache: { key: categories-all, before: "absent", after: "present · 60 s to live" }
+      data: { kind: kv, label: "Command", meta: { type: STRING, ttl: "60 s" }, value: "SET categories::all '[{\"id\":1,…}, … 25 items]' EX 60" }
+    - at: catalog-cache
+      from: taxonomy-service/service
+      kind: cache
+      title: "SET categories::all '[]' EX 60"
+      detail: "The empty list is a valid value, so it is cached. Restoring the table does not help until this entry expires or is deleted."
+      decision: "Empty result cached for 60 s"
+      ms: 0.5
+      scenarios: [empty]
+      cache: { key: categories-all, before: "absent", after: "present · value [] · 60 s to live" }
+      data: { kind: kv, label: "Command", meta: { type: STRING, ttl: "60 s" }, value: "SET categories::all '[]' EX 60" }
+
+    # ── Response ──────────────────────────────────────────────────────────
+    - at: taxonomy-service
+      part: controller
+      kind: respond
+      title: "Respond"
+      detail: "The controller wraps the list. The same records came from the cache or from the rows; the consumer cannot tell which."
+      ms: 0.4
+      rules: [T1, T2]
+      scenarios: [warm, cold, expired, concurrent, replicas, slow-db]
+      data: { kind: http, label: "HTTP response", value: "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"categories\":[{\"id\":1,\"slug\":\"outerwear\",\"name\":\"Outerwear\",\"parentId\":null,\"sortOrder\":10,\"active\":true}, … 25 items]}" }
+    - at: taxonomy-service
+      part: controller
+      kind: respond
+      title: "Respond with the old name"
+      detail: "Correct by the cache's rules, wrong by the table's. The rename becomes visible when the entry expires, at most 60 s after it was written."
+      ms: 0.4
+      scenarios: [stale]
+      data: { kind: http, label: "HTTP response", value: "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"categories\":[…, {\"id\":2,\"slug\":\"rain-jackets\",\"name\":\"Rain jackets\", …}, …]}" }
+    - at: taxonomy-service
+      part: controller
+      kind: respond
+      title: "Respond with an empty list"
+      detail: "200 with no categories. The storefront renders an empty menu rather than its fallback, because nothing failed."
+      ms: 0.3
+      scenarios: [empty]
+      data: { kind: http, label: "HTTP response", value: "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"categories\":[]}" }
+    - at: taxonomy-service
+      part: controller
+      kind: respond
+      title: "Respond 503"
+      detail: "The exception handler maps the connection failure to TAXONOMY_UNAVAILABLE. The storefront shows its built-in fallback menu."
+      ms: 0.3
+      scenarios: [db-down]
+      data: { kind: http, label: "HTTP response", value: "HTTP/1.1 503 Service Unavailable\nRetry-After: 5\n\n{\"error\":{\"code\":\"TAXONOMY_UNAVAILABLE\",\"message\":\"Categories are temporarily unavailable\"}}" }
+    - at: taxonomy-service
+      part: controller
+      kind: respond
+      title: "Respond 500 (predicted)"
+      detail: "If the code reading is right, the generic handler answers 500 and the database is never tried, the opposite of the designed fallback."
+      ms: 0.3
+      predicted: true
+      scenarios: [cache-down]
+      data: { kind: http, label: "HTTP response (predicted)", value: "HTTP/1.1 500 Internal Server Error\n\n{\"error\":{\"code\":\"INTERNAL\",\"message\":\"Unexpected error\"}}" }
+  response:
+    fields:
+      - name: categories
+        fields:
+          - name: id
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.id, op: copy }
+              - { at: catalog-cache, key: categories-all, field: "[].id", op: cache, note: "Up to 60 s old on a hit." }
+              - { at: taxonomy-service, part: mapper, field: Category.id, op: read, code: "rs.getLong(\"id\")" }
+              - { at: categories, field: id, op: source }
+          - name: slug
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.slug, op: copy }
+              - { at: catalog-cache, key: categories-all, field: "[].slug", op: cache, note: "Up to 60 s old on a hit." }
+              - { at: taxonomy-service, part: mapper, field: Category.slug, op: read, code: "rs.getString(\"slug\")" }
+              - { at: categories, field: slug, op: source }
+          - name: name
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.name, op: copy }
+              - { at: catalog-cache, key: categories-all, field: "[].name", op: cache, note: "Up to 60 s old on a hit: a rename is invisible until the entry expires (claim stale-bound)." }
+              - { at: taxonomy-service, part: mapper, field: Category.name, op: read, code: "rs.getString(\"name\")" }
+              - { at: categories, field: name, op: source, note: "Edited in the merchandising tool." }
+          - name: parentId
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.parentId, op: copy }
+              - { at: catalog-cache, key: categories-all, field: "[].parentId", op: cache }
+              - { at: taxonomy-service, part: mapper, field: Category.parentId, op: transform, code: "rs.getObject(\"parent_id\", Long.class)", note: "Nullable on purpose. getLong would map NULL to 0." }
+              - { at: categories, field: parent_id, op: source }
+          - name: sortOrder
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.sortOrder, op: copy }
+              - { at: catalog-cache, key: categories-all, field: "[].sortOrder", op: cache }
+              - { at: taxonomy-service, part: mapper, field: Category.sortOrder, op: transform, code: "rs.getInt(\"sort_order\")", note: "snake_case column to camelCase field." }
+              - { at: categories, field: sort_order, op: source }
+          - name: active
+            lineage:
+              - { at: taxonomy-service, part: model, field: Category.active, op: copy, note: "Rule T1: inactive categories are returned, not filtered." }
+              - { at: catalog-cache, key: categories-all, field: "[].active", op: cache }
+              - { at: taxonomy-service, part: mapper, field: Category.active, op: read, code: "rs.getBoolean(\"active\")" }
+              - { at: categories, field: active, op: source }
+  scenarios:
+    - { id: warm, group: normal, latencyMs: 3 }
+    - { id: cold, group: normal, label: "Cold cache", when: "No entry exists: the first request after a deploy, a flush or an eviction.", status: 200, latencyMs: 9 }
+    - { id: expired, group: normal, label: "Just expired", when: "The entry reached its 60 s TTL a moment ago. Identical to a cold cache for the request that arrives next.", status: 200, latencyMs: 9 }
+    - { id: empty, group: data, label: "Empty table", when: "The categories table has no rows, for example after a faulty migration. An empty list is a valid result.", status: 200, latencyMs: 4, expects: [categories] }
+    - { id: stale, group: data, label: "Stale entry", when: "A category was renamed 20 s ago; the cached entry was written 35 s ago and still has the old name.", status: 200, latencyMs: 3 }
+    - { id: cache-down, group: failure, label: "Cache unreachable", when: "The cache cluster refuses connections. The design says fall back to the database; nobody has checked.", status: 500, error: internal, failureOf: catalog-cache, latencyMs: 52 }
+    - { id: db-down, group: failure, label: "Database down, cache empty", when: "The list is not cached and the taxonomy database cannot be reached. If it were cached, nothing would change for up to 60 s.", status: 503, error: taxonomy-unavailable, failureOf: taxonomy-db, latencyMs: 3004 }
+    - { id: slow-db, group: failure, label: "Slow database", when: "The entry is missing and each query takes about 2 s.", status: 200, latencyMs: 2006 }
+    - { id: concurrent, group: load, label: "100 concurrent misses", when: "100 requests arrive within 20 ms while the entry is missing. Explored in the stampede experiment.", status: 200, experiment: category-stampede, latencyMs: 512 }
+    - { id: replicas, group: load, label: "Burst over 3 replicas", when: "The same burst spread over three instances, each with its own single flight. Explored in the stampede experiment.", status: 200, experiment: category-stampede, latencyMs: 514 }

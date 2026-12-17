@@ -6,9 +6,10 @@ import { z } from "zod";
 import type { EntityTypeConfig, SiteConfig } from "../config/schema";
 import { ContentError, formatZodIssues } from "./errors";
 import {
-  assessmentSchema, attestationSchema, columnSchema, unknownSchema, developSchema, errorFacetSchema, type FailureBehaviour, failureSchema, interfaceSchema,
-  signalSchema, verificationSchema,
+  anatomySchema, assessmentSchema, attestationSchema, cacheKeySchema, claimSchema, columnSchema, unknownSchema, developSchema, errorFacetSchema, experimentSchema,
+  type FailureBehaviour, failureSchema, interfaceSchema, type Run, runSchema, signalSchema, verificationSchema,
 } from "./facets";
+import { collectEvidence, type EvidenceRecord } from "./evidence";
 import { readContentFile, toRel, walk } from "./fs";
 import { type Drift, type ImportOrigin, mergeEntity, type Override, type Raw } from "./merge";
 
@@ -52,6 +53,14 @@ export const entitySchema = z
     attestations: z.array(attestationSchema).default([]),
     /** Things someone looked into and nobody knows. Different from simply missing. */
     unknowns: z.array(unknownSchema).default([]),
+    /** Implementation boundaries inside the component. */
+    anatomy: anatomySchema.optional(),
+    /** For caches: the keys it holds and who reads and writes them. */
+    keys: z.array(cacheKeySchema).optional(),
+    /** Checkable statements people rely on. */
+    claims: z.array(claimSchema).default([]),
+    /** For experiment entities. */
+    experiment: experimentSchema.optional(),
   })
   .strict();
 
@@ -96,6 +105,8 @@ export interface Entity extends EntityInput {
   documentedIn: { title: string; url: string; kind: string }[];
   /** 1-based line of each top-level key in the source file, for precise edit links. */
   lines: Record<string, number>;
+  /** For experiments: recorded runs, oldest first. */
+  runs: (Run & { file: string })[];
 }
 
 export interface CatalogOrphan {
@@ -125,6 +136,8 @@ export interface Catalog {
   imports: ImportSourceInfo[];
   types: EntityTypeConfig[];
   byType(type: string): Entity[];
+  /** Attestations and experiment runs, keyed "entity#claim", oldest first. */
+  evidence: Map<string, EvidenceRecord[]>;
 }
 
 function validateFields(entity: EntityInput, type: EntityTypeConfig, file: string) {
@@ -325,8 +338,30 @@ export function loadCatalog(contentRoot: string, config: SiteConfig, basePath = 
       incoming: [],
       documentedIn: [],
       lines: own?.lines ?? {},
+      runs: [],
     });
   }
+
+  // Recorded runs: content/evidence/<experiment>/<run>.json, append-only.
+  const evidenceDir = path.join(contentRoot, "evidence");
+  for (const abs of walk(evidenceDir, (f) => f.endsWith(".json"))) {
+    const file = toRel(contentRoot, abs);
+    let json: unknown;
+    try {
+      json = JSON.parse(readContentFile(contentRoot, abs));
+    } catch (e) {
+      throw new ContentError(file, `is not valid JSON: ${(e as Error).message}`);
+    }
+    const parsed = runSchema.safeParse(json);
+    if (!parsed.success) throw new ContentError(file, `invalid run record\n${formatZodIssues(parsed.error.issues)}`);
+    const run = parsed.data;
+    const exp = entities.get(run.experiment);
+    if (!exp?.experiment) throw new ContentError(file, `run "${run.id}" belongs to experiment "${run.experiment}", which is not an experiment in the catalog`);
+    if (path.basename(path.dirname(abs)) !== run.experiment) throw new ContentError(file, `run files live in content/evidence/${run.experiment}/`);
+    if (exp.runs.some((x) => x.id === run.id)) throw new ContentError(file, `duplicate run id "${run.id}" in experiment "${run.experiment}"`);
+    exp.runs.push({ ...run, file });
+  }
+  for (const e of entities.values()) e.runs.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 
   for (const entity of entities.values()) {
     for (const rel of entity.relations) {
@@ -358,6 +393,7 @@ export function loadCatalog(contentRoot: string, config: SiteConfig, basePath = 
     orphans,
     imports,
     types,
+    evidence: collectEvidence(entities),
     byType: (type) => [...entities.values()].filter((e) => e.type === type).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

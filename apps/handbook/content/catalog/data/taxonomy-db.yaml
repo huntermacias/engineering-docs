@@ -1,0 +1,11 @@
+id: taxonomy-db
+type: database
+name: Taxonomy Database
+summary: Small PostgreSQL database holding the category tree. Read on cache misses only.
+lifecycle: production
+lastVerified: 2026-12-12
+fields: { engine: "PostgreSQL 16, single primary", tier: important }
+relations:
+  - { type: partOf, target: halden-commerce }
+signals:
+  - { id: taxonomy-db-pool, kind: metric, title: "Hikari pool usage", query: "sum(hikaricp_connections_active{service=\"taxonomy-service\"}) / sum(hikaricp_connections_max{service=\"taxonomy-service\"})", language: PromQL }

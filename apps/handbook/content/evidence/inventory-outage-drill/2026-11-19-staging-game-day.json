@@ -1,0 +1,23 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "inventory-outage-drill",
+  "id": "2026-11-19-staging-game-day",
+  "date": "2026-11-19",
+  "by": "Cart",
+  "environment": { "kind": "staging", "description": "staging game day, inventory-service paused for 10 minutes" },
+  "subject": { "entity": "cart-service", "version": "2026.11.4", "commit": "c41e9a2" },
+  "conditions": { "inventory": "paused" },
+  "results": { "requests": 120, "status_503": 120, "cart_latency_ms": 600 },
+  "outcome": [
+    {
+      "claim": "claim:cart-service#failure:inventory-service",
+      "verdict": "contradicts",
+      "observedOnFailure": "fail",
+      "note": "Add to cart returned 503 instead of adding the item unchecked. The shared gRPC client retries a timed-out availability check three times (4 × 150 ms), which overruns the edge's 500 ms deadline for cart routes."
+    }
+  ],
+  "tool": { "name": "game day traffic generator" },
+  "notes": "Every request failed at the gateway after 500 ms; cart-service logs show the fourth inventory attempt starting at 450 ms.",
+  "synthetic": true
+}

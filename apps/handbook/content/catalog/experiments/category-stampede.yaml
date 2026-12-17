@@ -1,0 +1,93 @@
+id: category-stampede
+type: experiment
+name: Do concurrent misses on the category list coalesce?
+summary: A burst of requests against an empty cache, counting how many reach the database. Run before and after single flight was added, then across replicas.
+owner: Catalog Platform
+lifecycle: production
+tags: [cache, concurrency, synthetic]
+experiment:
+  kind: concurrency
+  status: concluded
+  question: "When the category list is missing from the cache and many requests arrive at once, how many of them query the database?"
+  hypothesis: "Loading and caching the list takes long enough that requests arriving during the load also see a miss. Without coordination, each of them queries the database, so the number of queries grows with the arrival rate and the load duration."
+  why: "The dossier claimed misses were coordinated, copied from the product read path, which does coalesce. If the claim is wrong, a cache flush at peak sends a burst of identical queries to a database sized for a few per minute, and the same risk exists for every other collection cached under one key."
+  tests: ["claim:taxonomy-service#coalesced-misses", "claim:taxonomy-service#cache-aside"]
+  involves: [list-categories, taxonomy-service, catalog-cache, taxonomy-db]
+  prerequisites:
+    - "Docker, Java 21 and k6 1.x installed locally."
+    - "The taxonomy service running with the local profile (see Develop on its page)."
+    - "Actuator metrics reachable on :8081 to read taxonomy.repository.queries."
+  setup: "Local runs: one service instance on a laptop, Redis 7 and PostgreSQL 16 in Docker, 25 seeded categories. Staging runs: three replicas behind the gateway, the shared staging cache cluster and database. The repository delay is set only locally, through TAXONOMY_REPOSITORY_DELAY_MS."
+  reproduce:
+    - { label: "Start dependencies and the service", command: "docker compose up -d redis postgres && TAXONOMY_REPOSITORY_DELAY_MS=500 ./gradlew bootRun --args='--spring.profiles.active=local'" }
+    - { label: "Sequential baseline: ten requests, one after another", command: "redis-cli DEL 'categories::all' && for i in $(seq 10); do curl -s -o /dev/null localhost:8080/v1/categories; done", note: "Expect one query and nine hits." }
+    - { label: "Read the query counter", command: "curl -s localhost:8081/actuator/metrics/taxonomy.repository.queries | jq '.measurements[0].value'" }
+    - { label: "Empty the cache again", command: "redis-cli DEL 'categories::all'" }
+    - { label: "Concurrent burst: 100 virtual users, one request each", command: "k6 run --summary-export=summary.json sources/experiments/category-stampede/stampede.js" }
+    - { label: "Record the run", command: "pnpm strata record category-stampede --k6 summary.json --queries <counter delta> --env local --version <running version>", note: "Writes an append-only run file under content/evidence/category-stampede/ for review in a pull request." }
+  scripts:
+    - { path: sources/experiments/category-stampede/stampede.js, label: "k6 workload", language: javascript }
+  code:
+    - label: "Query counter and artificial delay (local profile only)"
+      file: src/main/java/halden/taxonomy/CategoryRepository.java
+      code: |
+        private final AtomicLong queries = new AtomicLong();
+
+        public List<Category> findAll() {
+            queries.incrementAndGet();
+            if (delayMs > 0) Thread.sleep(delayMs);   // outside the JDBC call: holds no connection
+            return jdbc.query(FIND_ALL, mapper);
+        }
+    - label: "What 2026.12.2 changed in CategoryService"
+      file: src/main/java/halden/taxonomy/CategoryService.java
+      code: |
+        -   List<Category> categories = repository.findAll();
+        -   redis.opsForValue().set(CACHE_KEY, json.writeValueAsString(categories), ttl);
+        -   return categories;
+        +   return inFlight.load(CACHE_KEY, () -> {
+        +       List<Category> categories = repository.findAll();
+        +       redis.opsForValue().set(CACHE_KEY, json.writeValueAsString(categories), ttl);
+        +       return categories;
+        +   });
+  variables:
+    - { id: vus, label: "Concurrent requests", values: [1, 10, 50, 100, 200] }
+    - { id: pattern, label: "Arrival", values: [sequential, burst] }
+    - { id: delay_ms, label: "Repository delay", unit: ms, values: [0, 100, 500, 2000] }
+    - { id: replicas, label: "Instances", values: [1, 3] }
+    - { id: strategy, label: "Miss handling", values: [none, single-flight] }
+  controlled:
+    - "The key is deleted immediately before each run, so every run starts cold."
+    - "One request per virtual user; all virtual users start together (k6 per-vu-iterations)."
+    - "Same dataset (25 rows) and the same 60 s TTL in every run."
+    - "Nothing else sends traffic to the instance during a local run."
+  measures:
+    - { id: requests, label: "Requests", how: "k6 http_reqs." }
+    - { id: db_queries, label: "Database queries", how: "Delta of taxonomy.repository.queries across the run, summed over instances." }
+    - { id: cache_hits, label: "Cache hits", how: "Requests that returned without loading: requests minus loaders minus waiters, from service logs." }
+    - { id: p50_ms, label: "Median latency", unit: ms, how: "k6 http_req_duration p(50)." }
+    - { id: p95_ms, label: "p95 latency", unit: ms, how: "k6 http_req_duration p(95)." }
+    - { id: errors, label: "Errors", how: "k6 http_req_failed count." }
+  expect:
+    - { claim: "claim:taxonomy-service#coalesced-misses", text: "One query per instance, however many requests arrive during the load." }
+    - { claim: "claim:taxonomy-service#cache-aside", text: "Sequential requests after the first make no further queries within the TTL." }
+  simulation:
+    model: stampede
+    defaults: { requests: 100, delayMs: 500, replicas: 1, strategy: none, spreadMs: 20, poolSize: 10, delayHoldsConnection: "false" }
+  interpretation: "Without coordination, almost every request in the burst queried the database: the load window (about 500 ms with the artificial delay, about 5 ms without it) is longer than the time it takes the whole burst to arrive. Single flight reduced a burst on one instance to one query. On three replicas the same burst made three queries, which is what per-instance coordination should do, and it exposed that the claim's original wording was stronger than the code."
+  establishes:
+    - "Before 2026.12.2 the service did not coordinate concurrent misses: 97 of 100 simultaneous requests queried the database."
+    - "With single flight, concurrent misses on one instance share one load, also at 200 concurrent requests."
+    - "Across replicas the coordination is per instance: one query per replica for a cold key."
+  doesNotEstablish:
+    - "Database pool exhaustion. The artificial delay runs outside the JDBC call and holds no connection; the short pool waits seen locally came from the burst reaching the pool together, not from slow queries holding connections."
+    - "Production database behaviour. Local runs used one PostgreSQL container on a laptop."
+    - "What happens when the load fails: no run injected a database error during the burst."
+    - "Behaviour of 2026.12.3, which upgraded Lettuce after these runs."
+  limitations:
+    - "All runs are synthetic records in a fictional handbook. They show the shape of an investigation, not measurements of a real system."
+    - "Cache hits are inferred from logs rather than counted by the cache."
+    - "k6 and the service ran on the same laptop for local runs, so latency includes client overhead."
+  followUps:
+    - { question: "Does the fleet need cross-instance coordination, or is one query per replica acceptable at the expected replica counts?", experiment: category-refresh-strategies }
+    - { question: "What does GET /v1/categories return when the cache is unreachable?", experiment: taxonomy-cache-outage }
+    - { question: "With a real slow query (holding a connection), does a burst on several replicas exhaust the 10-connection pool?" }

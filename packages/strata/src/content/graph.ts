@@ -1,7 +1,8 @@
 import type { SiteConfig } from "../config/schema";
 import type { Catalog, Entity, Relation } from "./catalog";
 import { ContentError } from "./errors";
-import type { FieldDef, LineageHop, Scenario, Signal, TestDef } from "./facets";
+import type { EvidenceRecord } from "./evidence";
+import type { AnatomyPart, CacheKey, FieldDef, LineageHop, Scenario, Signal, TestDef } from "./facets";
 
 /**
  * The knowledge graph built on top of the catalog: cross-reference
@@ -26,7 +27,11 @@ export type ResolvedRef =
   | { kind: "doc"; ref: string; doc: DocRef; label: string; url: string }
   | { kind: "test"; ref: string; test: TestDef; owner: Entity; label: string; url: string }
   | { kind: "signal"; ref: string; signal: Signal; owner: Entity; label: string; url: string }
-  | { kind: "scenario"; ref: string; endpoint: Entity; scenario: Scenario; label: string; url: string };
+  | { kind: "scenario"; ref: string; endpoint: Entity; scenario: Scenario; label: string; url: string }
+  | { kind: "claim"; ref: string; entity: Entity; claim: string; label: string; url: string }
+  | { kind: "run"; ref: string; experiment: Entity; run: Entity["runs"][number]; label: string; url: string }
+  | { kind: "part"; ref: string; entity: Entity; part: AnatomyPart; label: string; url: string }
+  | { kind: "key"; ref: string; entity: Entity; key: CacheKey; label: string; url: string };
 
 export interface LineageUsage {
   endpoint: Entity;
@@ -49,7 +54,7 @@ export interface ImpactNode {
   /** True when no failure behaviour was recorded and a default was assumed. */
   assumed: boolean;
   /** Set when a drill, test or incident saw this step behave differently from its design. */
-  disputed?: { designed: string; observed: string; method: string; on: string; by: string; note: string };
+  disputed?: { designed: string; observed: string; method: string; on: string; by: string; note: string; record?: string; experiment?: { id: string; name: string; run: string; url: string } };
 }
 
 export type GapSeverity = "high" | "medium" | "low";
@@ -154,6 +159,32 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
       const hit = signals.get(ref.slice(7));
       return hit && { kind: "signal", ref, ...hit, label: hit.signal.title, url: `${hit.owner.url}#signal-${hit.signal.id}` };
     }
+    if (ref.startsWith("claim:")) {
+      const m = /^claim:([a-z0-9][a-z0-9-]*)#(.+)$/.exec(ref);
+      const entity = m && entities.get(m[1]!);
+      if (!entity) return undefined;
+      const id = m![2]!;
+      const declared = entity.claims.find((c) => c.id === id);
+      const target = id.startsWith("failure:") ? id.slice(8) : undefined;
+      if (!declared && !(target && entity.outgoing.some((r) => r.target === target && r.failure))) return undefined;
+      return { kind: "claim", ref, entity, claim: id, label: declared?.text ?? `${entity.name} when ${entities.get(target!)?.name ?? target} fails`, url: `${entity.url}#claim-${id.replace(/[^a-z0-9-]/g, "-")}` };
+    }
+    if (ref.startsWith("run:")) {
+      const [exp, runId] = ref.slice(4).split("/");
+      const experiment = entities.get(exp!);
+      const run = experiment?.runs.find((x) => x.id === runId);
+      return run && { kind: "run", ref, experiment: experiment!, run, label: `${experiment!.name}, run ${run.id}`, url: `${experiment!.url}#run-${run.id}` };
+    }
+    if (ref.includes("/") && !ref.includes(":")) {
+      // entity/part or cache/key
+      const [eid, sub] = ref.split("/");
+      const entity = entities.get(eid!);
+      const part = entity?.anatomy?.parts.find((p) => p.id === sub);
+      if (part) return { kind: "part", ref, entity: entity!, part, label: `${entity!.name} › ${part.name}`, url: `${entity!.url}#part-${part.id}` };
+      const key = entity?.keys?.find((k) => k.id === sub);
+      if (key) return { kind: "key", ref, entity: entity!, key, label: key.pattern, url: `${entity!.url}#key-${key.id}` };
+      return undefined;
+    }
     const [eid, scenarioId] = ref.split("#");
     const entity = entities.get(eid!);
     if (!entity) return undefined;
@@ -229,6 +260,49 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
     }
     for (const t of e.verification?.tests ?? []) for (const x of t.injects) must(f, x, `test "${t.id}" injects`);
 
+    // Anatomy, keys, claims, experiments.
+    const partIds = new Set(e.anatomy?.parts.map((p) => p.id) ?? []);
+    if (e.anatomy && partIds.size !== e.anatomy.parts.length) throw new ContentError(f, "anatomy.parts has duplicate ids");
+    for (const p of e.anatomy?.parts ?? []) for (const c of p.calls) if (!partIds.has(c)) must(f, c, `anatomy part "${p.id}" calls`, "Use a part id of this entity, another entity id, or entity/part.");
+    for (const k of e.keys ?? []) {
+      must(f, k.writtenBy, `key "${k.id}" writtenBy`, "Use entity or entity/part.");
+      for (const x of k.readBy) must(f, x, `key "${k.id}" readBy`);
+      for (const x of k.backs) must(f, x, `key "${k.id}" backs`);
+      if (k.sourceOfTruth) must(f, k.sourceOfTruth, `key "${k.id}" sourceOfTruth`);
+    }
+    const claimIds = new Set<string>();
+    for (const c of e.claims) {
+      if (claimIds.has(c.id)) throw new ContentError(f, `claim "${c.id}" is declared twice`);
+      claimIds.add(c.id);
+      for (const a of c.about) must(f, a, `claim "${c.id}" about`);
+      for (let i = 1; i < c.revisions.length; i++) if (c.revisions[i]!.until > c.revisions[i - 1]!.until) throw new ContentError(f, `claim "${c.id}" revisions must be newest first`);
+    }
+    if (e.experiment) {
+      const x = e.experiment;
+      for (const c of x.tests) {
+        const r = must(f, c, "experiment.tests", "Use claim:entity#claim-id, or claim:entity#failure:target for failure behaviour.");
+        if (r.kind !== "claim") throw new ContentError(f, `experiment.tests lists "${c}", which is not a claim`);
+      }
+      for (const c of x.expect) if (!x.tests.includes(c.claim)) throw new ContentError(f, `experiment.expect names "${c.claim}", which is not in experiment.tests`);
+      for (const i of x.involves) must(f, i, "experiment.involves");
+      for (const u of x.followUps) if (u.experiment) {
+        const r = must(f, u.experiment, "experiment.followUps");
+        if (r.kind !== "entity" || !r.entity.experiment) throw new ContentError(f, `follow-up "${u.experiment}" is not an experiment`);
+      }
+      const measures = new Set(x.measures.map((m) => m.id));
+      const variables = new Set(x.variables.map((v) => v.id));
+      for (const run of e.runs) {
+        for (const o of run.outcome) {
+          if (!x.tests.includes(o.claim)) throw new ContentError(run.file, `run "${run.id}" reports on "${o.claim}", which experiment ${e.id} does not test`);
+        }
+        for (const k of Object.keys(run.results)) if (!measures.has(k)) throw new ContentError(run.file, `run "${run.id}" reports "${k}", which is not one of the experiment's measures`, `Measures: ${[...measures].join(", ")}`);
+        for (const k of Object.keys(run.conditions)) if (!variables.has(k)) throw new ContentError(run.file, `run "${run.id}" sets condition "${k}", which is not one of the experiment's variables`, `Variables: ${[...variables].join(", ")}`);
+        must(run.file, run.subject.entity, `run "${run.id}" subject`);
+      }
+    } else if (e.runs.length) {
+      throw new ContentError(e.runs[0]!.file, `${e.id} has runs but no experiment facet`);
+    }
+
     const api = e.interface;
     if (api) {
       const params = new Map(api.params.map((p) => [p.name, p]));
@@ -238,7 +312,14 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
       for (const r of api.rules) if (r.at) must(f, r.at, `rule ${r.id}`);
       for (const err of api.errors) mustError(f, err, "interface.errors");
       for (const st of api.pipeline) {
-        must(f, st.at, `pipeline stage "${st.title}"`);
+        const at = must(f, st.at, `pipeline stage "${st.title}"`);
+        if (st.part && (at.kind !== "entity" || !at.entity.anatomy?.parts.some((p) => p.id === st.part))) throw new ContentError(f, `pipeline stage "${st.title}" names part "${st.part}", which ${st.at} does not declare in anatomy.parts`);
+        if (st.from) must(f, st.from, `pipeline stage "${st.title}" from`, "Use entity or entity/part.");
+        if (st.observed) {
+          const r = must(f, st.observed, `pipeline stage "${st.title}" observed`, "Use run:experiment/run-id.");
+          if (r.kind !== "run") throw new ContentError(f, `pipeline stage "${st.title}" observed must be a run ref`);
+        }
+        if (st.cache && (at.kind !== "entity" || !at.entity.keys?.some((k) => k.id === st.cache!.key))) throw new ContentError(f, `pipeline stage "${st.title}" shows cache key "${st.cache.key}", which ${st.at} does not declare in keys`);
         for (const s of st.scenarios ?? []) if (!scenarioIds.has(s)) throw new ContentError(f, `pipeline stage "${st.title}" lists scenario "${s}", which is not declared`);
         for (const r of st.rules) if (!ruleIds.has(r)) throw new ContentError(f, `pipeline stage "${st.title}" applies rule "${r}", which is not declared in interface.rules`);
         for (const m of st.template?.matchAll(/\{([A-Za-z][\w-]*)\}/g) ?? []) {
@@ -246,6 +327,10 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         }
       }
       for (const sc of api.scenarios) {
+        if (sc.experiment) {
+          const r = must(f, sc.experiment, `scenario "${sc.id}" experiment`);
+          if (r.kind !== "entity" || !r.entity.experiment) throw new ContentError(f, `scenario "${sc.id}" experiment "${sc.experiment}" is not an experiment`);
+        }
         for (const key of Object.keys(sc.params)) if (!params.has(key)) throw new ContentError(f, `scenario "${sc.id}" sets parameter "${key}", which is not declared`);
         if (sc.error) mustError(f, sc.error, `scenario "${sc.id}" error`);
         if (sc.status < 400 && sc.response !== undefined) checkExample(f, sc.id, sc.response, api.response.fields, "");
@@ -254,6 +339,8 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         field.lineage.forEach((hop, index) => {
           const target = entities.get(hop.at);
           if (!target) throw new ContentError(f, `lineage of "${path}" refers to "${hop.at}", which does not exist`);
+          if (hop.part && !target.anatomy?.parts.some((p) => p.id === hop.part)) throw new ContentError(f, `lineage of "${path}" names part "${hop.part}", which ${hop.at} does not declare`);
+          if (hop.key && !target.keys?.some((k) => k.id === hop.key)) throw new ContentError(f, `lineage of "${path}" names key "${hop.key}", which ${hop.at} does not declare`);
           if (hop.field && target.columns && !target.columns.some((c) => c.name === hop.field)) {
             // When the columns come from an import (migrations), a missing column is the
             // schema moving under the documentation: report it, do not break the build.
@@ -329,7 +416,7 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         let reason: string;
         let assumed = false;
         const dep = entities.get(dependent)!;
-        let contra: (typeof dep.attestations)[number] | undefined;
+        let contra: EvidenceRecord | undefined;
         if (viaCapability) {
           next = node.state;
           reason = node.state === "down" ? `Relies on ${entity.name}, which is unavailable.` : `Relies on ${entity.name}, which is ${node.state}.`;
@@ -337,9 +424,11 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
           const behaviour = relation.failure;
           const declared = behaviour?.onFailure;
           // The latest check that contradicts the design wins: predict what was seen, not what was planned.
-          contra = dep.attestations.filter((a) => a.claim === `failure:${id}` && a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0];
+          // The latest record about this failure decides: if it contradicts the design, predict what was seen.
+          const latest = (catalog.evidence.get(`${dependent}#failure:${id}`) ?? []).filter((r) => r.verdict !== "inconclusive").at(-1);
+          contra = latest?.verdict === "contradicts" && latest.observedOnFailure ? latest : undefined;
           const designedMode = declared && declared !== "unknown" ? declared : relation.edge === "async" ? "queue" : "fail";
-          const mode = contra?.contradicts?.onFailure ?? designedMode;
+          const mode = contra?.observedOnFailure ?? designedMode;
           assumed = !contra && (!behaviour || declared === "unknown");
           if (mode === "ignore") continue;
           if (mode === "isolate") next = "contained";
@@ -355,8 +444,8 @@ export function buildGraph(catalog: Catalog, docs: DocRef[], config: SiteConfig)
         }
         const existing = result.get(dependent);
         if (existing && STATE_RANK[existing.state] >= STATE_RANK[next]) continue;
-        const disputed = !viaCapability && contra?.contradicts
-          ? { designed: relation.failure?.onFailure ?? "fail", observed: contra.contradicts.onFailure, method: contra.method, on: contra.on, by: contra.by, note: contra.contradicts.observed }
+        const disputed = !viaCapability && contra
+          ? { designed: relation.failure?.onFailure ?? "fail", observed: contra.observedOnFailure!, method: contra.method === "experiment" ? "run" : contra.method, on: contra.on, by: contra.by, note: contra.observed ?? "", record: contra.record, experiment: contra.experiment }
           : undefined;
         if (disputed) reason = `Designed to ${VERB[disputed.designed] ?? disputed.designed}, but a ${disputed.method} on ${disputed.on} saw it ${VERB[disputed.observed] ?? disputed.observed}. ${disputed.note}`;
         result.set(dependent, { id: dependent, state: next, path: [...node.path, dependent], relation, reason, assumed, ...(disputed && { disputed }) });

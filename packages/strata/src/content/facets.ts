@@ -12,10 +12,14 @@ import { z } from "zod";
  *   test:get-product-contract a test declared in any verification facet
  *   signal:catalog-hit-ratio  a signal declared in any signals facet
  *   get-product#hit           a scenario of an endpoint
+ *   claim:svc#claim-id        a claim made about an entity (failure claims are claim:svc#failure:target)
+ *   run:experiment/run-id     one recorded run of an experiment
  */
 export const refString = z.string().min(1);
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "ids are lowercase kebab-case");
+/** Variable and measure names: k6 and Prometheus style, so they can match tool output (db_queries, p95_ms). */
+const metricId = z.string().regex(/^[a-z][a-z0-9_]*$/, "variable and measure ids are lowercase snake_case");
 
 // ── Lineage ────────────────────────────────────────────────────────────────
 
@@ -30,6 +34,10 @@ export const lineageHopSchema = z
     note: z.string().optional(),
     /** A short expression or code excerpt, shown in monospace. */
     code: z.string().optional(),
+    /** Part of the entity's anatomy (controller, repository…) where this happens. */
+    part: z.string().optional(),
+    /** For cache hops: the key (from the cache's `keys`) that holds the value. */
+    key: z.string().optional(),
   })
   .strict();
 
@@ -92,6 +100,31 @@ export const stageSchema = z
     scenarios: z.array(z.string()).optional(),
     /** Business rule ids applied at this stage. */
     rules: z.array(z.string()).default([]),
+    /** Part of the entity's anatomy where this happens, e.g. "repository". */
+    part: z.string().optional(),
+    /** Entity (and optional part, "svc/part") that sent the work here. Defaults to the previous stage. */
+    from: z.string().optional(),
+    /** What was decided here, in a few words, e.g. "key absent: miss". */
+    decision: z.string().optional(),
+    /** Typical time spent in this stage. Authored unless `observed` says otherwise. */
+    ms: z.number().min(0).optional(),
+    /** The data as it looks at this stage. `{param}` placeholders are filled like templates. */
+    data: z
+      .object({
+        kind: z.enum(["http", "sql", "rows", "object", "json", "kv", "code", "text"]),
+        label: z.string(),
+        value: z.union([z.string(), z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))]),
+        /** For kv: key metadata shown beside the value. */
+        meta: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Cache state around this stage. */
+    cache: z.object({ key: z.string(), before: z.string(), after: z.string() }).strict().optional(),
+    /** Timing or behaviour here was recorded in a run (run:experiment/run-id), not only written down. */
+    observed: z.string().optional(),
+    /** The stage is a prediction nobody has checked: shown as such. */
+    predicted: z.boolean().default(false),
   })
   .strict();
 
@@ -120,6 +153,10 @@ export const scenarioSchema = z
     expects: z.array(z.string()).optional(),
     /** The scenario represents this entity failing. A test must inject that failure to fully exercise it. */
     failureOf: z.string().optional(),
+    /** How the lifecycle view groups situations. */
+    group: z.enum(["normal", "data", "failure", "load"]).optional(),
+    /** For situations about many requests at once: the experiment that investigates them. */
+    experiment: z.string().optional(),
   })
   .strict();
 
@@ -363,3 +400,172 @@ export const assessmentSchema = z
   .strict();
 
 export type AssessmentFacet = z.output<typeof assessmentSchema>;
+
+// ── Anatomy: implementation boundaries inside a component ──────────────────
+
+export const anatomySchema = z
+  .object({
+    /** Language and framework, e.g. "Java 21 · Spring Boot 3.4 · Gradle". */
+    stack: z.string().optional(),
+    parts: z
+      .array(
+        z
+          .object({
+            id,
+            kind: z.enum(["controller", "service", "repository", "client", "mapper", "config", "consumer", "job", "filter", "model"]),
+            name: z.string(),
+            /** Path in the component's repository. */
+            file: z.string().optional(),
+            does: z.string(),
+            /** A short, representative excerpt of the code. */
+            code: z.string().optional(),
+            language: z.string().optional(),
+            /** Ids of parts (or "entity" / "entity/part") this part calls. */
+            calls: z.array(z.string()).default([]),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
+export type Anatomy = z.output<typeof anatomySchema>;
+export type AnatomyPart = Anatomy["parts"][number];
+
+// ── Cache keys ─────────────────────────────────────────────────────────────
+
+export const cacheKeySchema = z
+  .object({
+    id,
+    pattern: z.string(),
+    type: z.enum(["string", "hash", "list", "set", "zset", "stream"]).default("string"),
+    /** How the value is encoded, e.g. "JSON array of Category (Jackson)". */
+    encoding: z.string(),
+    ttl: z.string(),
+    /** "entity/part" that writes the key, and those that read it. */
+    writtenBy: z.string(),
+    readBy: z.array(z.string()).default([]),
+    /** Where the cached data really lives (usually a table). */
+    sourceOfTruth: z.string().optional(),
+    /** Endpoints whose responses this key backs. */
+    backs: z.array(z.string()).default([]),
+    invalidation: z.string(),
+    /** What an empty result looks like in the cache, if it is cached at all. */
+    emptyValue: z.string().optional(),
+    example: z.string().optional(),
+    size: z.string().optional(),
+  })
+  .strict();
+
+export type CacheKey = z.output<typeof cacheKeySchema>;
+
+// ── Claims ─────────────────────────────────────────────────────────────────
+
+/**
+ * Statements about how a component behaves that people rely on and that can
+ * be checked. Failure behaviour on relations is already a claim
+ * (claim:svc#failure:target); these are the others.
+ */
+export const claimSchema = z
+  .object({
+    id,
+    text: z.string(),
+    kind: z.enum(["behaviour", "performance", "consistency", "resilience", "data"]).default("behaviour"),
+    /** Entities, keys or endpoints the claim is about. */
+    about: z.array(z.string()).default([]),
+    /** Earlier wordings, newest first, with what made people change them. */
+    revisions: z.array(z.object({ until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), text: z.string(), because: z.string() }).strict()).default([]),
+  })
+  .strict();
+
+export type Claim = z.output<typeof claimSchema>;
+
+// ── Experiments ────────────────────────────────────────────────────────────
+
+const variable = z
+  .object({
+    id: metricId,
+    label: z.string(),
+    unit: z.string().optional(),
+    values: z.array(z.union([z.string(), z.number()])).optional(),
+    note: z.string().optional(),
+  })
+  .strict();
+
+export const experimentSchema = z
+  .object({
+    kind: z.enum(["functional", "integration", "performance", "drill", "configuration", "database", "cache", "concurrency", "architecture", "exploratory"]),
+    status: z.enum(["planned", "active", "concluded"]).default("active"),
+    question: z.string(),
+    hypothesis: z.string(),
+    /** Why the answer matters: what decision or risk depends on it. */
+    why: z.string(),
+    /** Claims under test. */
+    tests: z.array(z.string()).default([]),
+    involves: z.array(z.string()).default([]),
+    prerequisites: z.array(z.string()).default([]),
+    setup: z.string().optional(),
+    reproduce: z.array(z.object({ label: z.string(), command: z.string().optional(), note: z.string().optional() }).strict()).default([]),
+    /** Scripts kept in the repository, shown in full. Paths are relative to the project root. */
+    scripts: z.array(z.object({ path: z.string(), label: z.string(), language: z.string().optional() }).strict()).default([]),
+    /** Code changed or read for the experiment, as excerpts. */
+    code: z.array(z.object({ label: z.string(), code: z.string(), language: z.string().default("java"), file: z.string().optional() }).strict()).default([]),
+    variables: z.array(variable).default([]),
+    controlled: z.array(z.string()).default([]),
+    measures: z.array(z.object({ id: metricId, label: z.string(), unit: z.string().optional(), how: z.string() }).strict()).default([]),
+    /** What each claim predicts, so a run can be read against it. */
+    expect: z.array(z.object({ claim: z.string(), text: z.string() }).strict()).default([]),
+    /** A safe in-browser model of the mechanism. Illustrative only, never evidence. */
+    simulation: z.object({ model: z.literal("stampede"), defaults: z.record(z.string(), z.union([z.string(), z.number()])).default({}) }).strict().optional(),
+    establishes: z.array(z.string()).default([]),
+    doesNotEstablish: z.array(z.string()).default([]),
+    limitations: z.array(z.string()).default([]),
+    followUps: z.array(z.object({ question: z.string(), experiment: z.string().optional() }).strict()).default([]),
+    interpretation: z.string().optional(),
+  })
+  .strict();
+
+export type ExperimentFacet = z.output<typeof experimentSchema>;
+
+/**
+ * One recorded run, kept as a JSON file beside the experiment
+ * (content/evidence/<experiment>/<run>.json). Runs are append-only: a later
+ * run never rewrites an earlier one, so the history of what was observed, on
+ * which version and under which conditions, stays intact. Any tool can write
+ * this format; `strata record` converts a k6 summary into it.
+ */
+export const runSchema = z
+  .object({
+    format: z.literal("strata-run"),
+    version: z.literal(1),
+    experiment: z.string(),
+    id,
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    by: z.string(),
+    environment: z.object({ kind: z.enum(["local", "ci", "staging", "production"]), description: z.string().optional() }).strict(),
+    /** What was tested: the component, its version and commit. */
+    subject: z.object({ entity: z.string(), version: z.string().optional(), commit: z.string().optional() }).strict(),
+    conditions: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+    results: z.record(z.string(), z.union([z.number(), z.string()])).default({}),
+    outcome: z
+      .array(
+        z
+          .object({
+            claim: z.string(),
+            verdict: z.enum(["supports", "contradicts", "inconclusive"]),
+            note: z.string().optional(),
+            /** For failure claims: the behaviour that was actually seen. */
+            observedOnFailure: z.enum(["fail", "fallback", "degrade", "isolate", "queue", "ignore"]).optional(),
+          })
+          .strict(),
+      )
+      .default([]),
+    tool: z.object({ name: z.string(), version: z.string().optional() }).strict().optional(),
+    artifacts: z.array(z.string()).default([]),
+    notes: z.string().optional(),
+    /** True for invented demonstration data. Shown on every view of the run. */
+    synthetic: z.boolean().default(false),
+  })
+  .strict();
+
+export type Run = z.output<typeof runSchema>;

@@ -70,13 +70,13 @@ export function knowledgeGaps(catalog: Catalog, graph: Graph, k: Knowledge, conf
     for (const u of e.unknowns) out.push({ id: `${e.id}:unknown:${u.about}`, severity: "medium", category: "behaviour", subject: subject(e), message: `Nobody knows: ${u.about}${u.note ? `. ${u.note}` : ""}`, file: e.file, line: e.lines.unknowns });
     for (const r of e.outgoing) {
       if (r.failure && r.failure.onFailure !== "unknown" && k.behaviour(r).state === "disputed") {
-        const contra = e.attestations.filter((a) => a.claim === `failure:${r.target}` && a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0]!;
+        const contra = (catalog.evidence.get(`${e.id}#failure:${r.target}`) ?? []).filter((x) => x.verdict === "contradicts").at(-1)!;
         out.push({
           id: `${e.id}:disputed:${r.target}`,
           severity: "high",
           category: "behaviour",
           subject: subject(e),
-          message: `Design and reality disagree: ${e.name} is designed to ${r.failure.onFailure} when ${catalog.entities.get(r.target)?.name ?? r.target} fails, but a ${contra.method} on ${contra.on} saw it ${contra.contradicts!.onFailure}. ${contra.contradicts!.observed}`,
+          message: `Design and reality disagree: ${e.name} is designed to ${r.failure.onFailure} when ${catalog.entities.get(r.target)?.name ?? r.target} fails, but a ${contra.method === "experiment" ? "recorded run" : contra.method} on ${contra.on} saw it ${contra.observedOnFailure ?? "behave differently"}.${contra.observed ? ` ${contra.observed}` : ""}`,
           file: e.file,
           line: e.lines.attestations ?? e.lines.relations,
           fix: "Fix the implementation and record a new check, or change the documented behaviour to what happens.",

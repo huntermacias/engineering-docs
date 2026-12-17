@@ -3,6 +3,7 @@ import type { Catalog, Entity, ImportSourceInfo, Relation } from "./catalog";
 import type { Graph } from "./graph";
 import type { Attestation, Scenario, TestDef } from "./facets";
 import type { Drift, ImportOrigin } from "./merge";
+import { type ClaimStatus, claimStatus, type EvidenceRecord } from "./evidence";
 
 /**
  * Provenance and verification: for any fact in the model, where it came from,
@@ -88,8 +89,14 @@ export interface Knowledge {
   provenance(entity: Entity, path: string): Provenance;
   section(entity: Entity, prefix: string): SectionSource;
   attestationsFor(entity: Entity, claim: string): Attestation[];
+  /** Declared claims of an entity with what the evidence says about each. */
+  claims(entity: Entity): ClaimStatus[];
+  /** Status of one claim ref (claim:svc#id), including failure claims (claim:svc#failure:target). */
+  claim(ref: string): ClaimStatus | undefined;
   importInfo(sourceId: string): ImportSourceInfo | undefined;
 }
+
+const VERB: Record<string, string> = { fail: "fails", fallback: "falls back", degrade: "degrades", isolate: "isolates the failure", queue: "queues work", ignore: "carries on", unknown: "does something nobody has recorded" };
 
 const IMPORTER_LABEL: Record<string, string> = { openapi: "OpenAPI", postgres: "migrations", prometheus: "alert rules", junit: "test reports", codeowners: "CODEOWNERS" };
 
@@ -232,17 +239,25 @@ export function buildKnowledge(catalog: Catalog, graph: Graph, config: SiteConfi
       const ev = testEvidence(t, source);
       evidence.push({ kind: "test", label: `${t.name}, ${ev.summary}`, date: t.lastRun?.date, ref: `test:${t.id}` });
     }
-    const atts = attestationsFor(source, `failure:${r.target}`);
-    for (const a of atts) evidence.push({ kind: "attestation", label: `${a.method === "incident" ? "Seen in an incident" : a.method === "observation" ? "Observed in production" : a.method === "drill" ? "Drill" : a.method === "review" ? "Reviewed" : "Test"} by ${a.by}${a.contradicts ? `: behaved differently. ${a.contradicts.observed}` : ""}${a.caveat ? ` (${a.caveat})` : ""}`, date: a.on, ref: a.record });
-    // A contradiction newer than every confirmation means the design is not what runs.
-    const contra = atts.filter((a) => a.contradicts).sort((a, b) => b.on.localeCompare(a.on))[0];
-    const lastConfirm = atts.filter((a) => !a.contradicts).map((a) => a.on).sort().at(-1);
-    if (contra && (!lastConfirm || contra.on >= lastConfirm)) {
-      return { state: "disputed", headline: `Designed to ${r.failure.onFailure}, but a ${contra.method} saw it ${contra.contradicts!.onFailure}. Impact analysis predicts what was seen.`, evidence };
+    const records = catalog.evidence.get(`${source.id}#failure:${r.target}`) ?? [];
+    const methodLabel = (m: EvidenceRecord["method"]) => (m === "incident" ? "Seen in an incident" : m === "observation" ? "Observed in production" : m === "drill" ? "Drill" : m === "review" ? "Reviewed" : m === "experiment" ? "Experiment" : "Test");
+    for (const a of records) {
+      evidence.push({
+        kind: "attestation",
+        label: `${methodLabel(a.method)} by ${a.by}${a.verdict === "contradicts" ? `: behaved differently.${a.observed ? ` ${a.observed}` : ""}` : ""}${a.caveat ? ` (${a.caveat})` : ""}${a.synthetic ? " · synthetic record" : ""}`,
+        date: a.on,
+        ref: a.record,
+      });
     }
-    const confirming = atts.filter((a) => !a.contradicts);
+    // The newest decisive record wins: a contradiction after every confirmation means the design is not what runs.
+    const decisive = records.filter((a) => a.verdict !== "inconclusive");
+    const last = decisive.at(-1);
+    if (last?.verdict === "contradicts") {
+      return { state: "disputed", headline: `Designed to ${r.failure.onFailure}, but a ${last.method === "experiment" ? "recorded run" : last.method} saw it ${last.observedOnFailure ?? "behave differently"}. Impact analysis predicts what was seen.`, evidence };
+    }
+    const confirming = decisive.filter((a) => a.verdict === "supports");
     const currentTest = (source.verification?.tests ?? []).some((t) => t.injects.includes(r.target) && testEvidence(t, source).current);
-    const drill = confirming.some((a) => (a.method === "drill" || a.method === "test") && days(asOf, a.on) <= Math.max(maxAge, 90));
+    const drill = confirming.some((a) => (a.method === "drill" || a.method === "test" || a.method === "experiment") && days(asOf, a.on) <= Math.max(maxAge, 90));
     if (currentTest || drill) return { state: "verified", headline: `Designed, and checked on purpose by injecting a real ${name} failure.`, evidence };
     if (confirming.some((a) => a.method === "incident" || a.method === "observation")) return { state: "observed", headline: `Designed, and seen to behave this way in production.`, evidence };
     return { state: "designed", headline: "Designed and written down, not yet confirmed by a test, drill or incident.", evidence };
@@ -273,5 +288,23 @@ export function buildKnowledge(catalog: Catalog, graph: Graph, config: SiteConfi
     return { state: "declared", source: file.split("/").at(-1)!, file, asOf: entity.lastVerified, age: entity.lastVerified ? days(asOf, entity.lastVerified) : undefined, drift };
   }
 
-  return { asOf, maxAgeDays: maxAge, testEvidence, coverage, behaviour, provenance, section, attestationsFor, importInfo: (id) => importsById.get(id) };
+  const experimentMaxAge = config.experimentMaxAgeDays;
+  function claims(entity: Entity): ClaimStatus[] {
+    return entity.claims.map((c) => claimStatus(entity, c, catalog.evidence.get(`${entity.id}#${c.id}`) ?? [], asOf, experimentMaxAge));
+  }
+  function claim(ref: string): ClaimStatus | undefined {
+    const m = /^(?:claim:)?([a-z0-9][a-z0-9-]*)#(.+)$/.exec(ref);
+    if (!m) return undefined;
+    const entity = catalog.entities.get(m[1]!);
+    if (!entity) return undefined;
+    const declared = entity.claims.find((c) => c.id === m[2]);
+    if (declared) return claimStatus(entity, declared, catalog.evidence.get(`${entity.id}#${declared.id}`) ?? [], asOf, experimentMaxAge);
+    const target = m[2]!.startsWith("failure:") ? m[2]!.slice(8) : undefined;
+    const rel = target ? entity.outgoing.find((r) => r.target === target && r.failure) : undefined;
+    if (!rel) return undefined;
+    const text = `When ${catalog.entities.get(target!)?.name ?? target} fails, ${entity.name} ${VERB[rel.failure!.onFailure] ?? rel.failure!.onFailure}: ${rel.failure!.behaviour}`;
+    return claimStatus(entity, { id: m[2]!, text, kind: "resilience" }, catalog.evidence.get(`${entity.id}#${m[2]}`) ?? [], asOf, experimentMaxAge);
+  }
+
+  return { asOf, maxAgeDays: maxAge, testEvidence, coverage, behaviour, provenance, section, attestationsFor, claims, claim, importInfo: (id) => importsById.get(id) };
 }

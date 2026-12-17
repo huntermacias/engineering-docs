@@ -1,0 +1,32 @@
+id: inventory-outage-drill
+type: experiment
+name: Does add to cart degrade when inventory is down?
+summary: Staging game day. Add to cart was designed to succeed without an availability check; it returned 503 instead.
+owner: Cart
+tags: [drill]
+experiment:
+  kind: drill
+  status: concluded
+  question: "When the inventory service stops answering, does add to cart keep working without an availability check, as designed?"
+  hypothesis: "The cart service treats an inventory timeout as unknown availability, adds the item unchecked and leaves the check to checkout (rule C3)."
+  why: "Add to cart is the start of every purchase. If it fails with inventory, an inventory incident becomes a revenue incident."
+  tests: ["claim:cart-service#failure:inventory-service"]
+  involves: [cart-service, inventory-service, edge-gateway, add-cart-item, cart-management]
+  setup: "Staging, inventory-service scaled to zero for 10 minutes during a scheduled game day."
+  reproduce:
+    - { label: "Pause inventory", command: "kubectl -n inventory scale deploy/inventory-service --replicas=0" }
+    - { label: "Add an item", command: "curl -X POST -d '{\"sku\":\"FJ-R2-M-NVY\",\"quantity\":1}' https://staging.api.halden.example/v1/carts/c-7k2m9x4q/items" }
+    - { label: "Restore inventory", command: "kubectl -n inventory scale deploy/inventory-service --replicas=3" }
+  measures:
+    - { id: requests, label: "Requests", how: "Game day traffic generator." }
+    - { id: status_503, label: "503 responses", how: "Gateway access log." }
+    - { id: cart_latency_ms, label: "Cart call duration", unit: ms, how: "Trace spans on cart-service AddItem." }
+  variables:
+    - { id: inventory, label: "Inventory service", values: [paused] }
+  expect:
+    - { claim: "claim:cart-service#failure:inventory-service", text: "Every add succeeds; items are marked unchecked." }
+  interpretation: "The shared gRPC client retries a timed-out availability check three times. Four attempts at 150 ms exceed the gateway's 500 ms deadline for cart routes, so the gateway gives up before the cart service's degradation can run."
+  establishes: ["The designed degradation never runs while the shared client retries timeouts: add to cart fails when inventory is down."]
+  doesNotEstablish: ["Behaviour when inventory is slow rather than down.", "Production behaviour: staging gateway deadlines match production, but traffic does not."]
+  followUps:
+    - { question: "Does setting retries to 0 for the availability call restore the degradation within the 500 ms budget?" }

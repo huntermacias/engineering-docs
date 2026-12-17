@@ -1,0 +1,45 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-12-staging-replicas",
+  "date": "2026-12-12",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "staging",
+    "description": "three replicas behind the gateway, shared staging cache and database, no artificial delay"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.2",
+    "commit": "8b51e7a"
+  },
+  "conditions": {
+    "vus": 100,
+    "pattern": "burst",
+    "delay_ms": 0,
+    "replicas": 3,
+    "strategy": "single-flight"
+  },
+  "results": {
+    "requests": 100,
+    "db_queries": 3,
+    "cache_hits": 0,
+    "p50_ms": 38,
+    "p95_ms": 71,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#coalesced-misses",
+      "verdict": "supports",
+      "note": "Three queries, one per replica. This contradicted the claim as it was then worded (\"one request loads it\"), so the claim was revised the same day to say coordination is per instance; the run supports the revised wording."
+    }
+  ],
+  "tool": {
+    "name": "k6",
+    "version": "1.4"
+  },
+  "notes": "Gateway logs show the burst spread evenly across the three replicas (33/33/34).",
+  "synthetic": true
+}

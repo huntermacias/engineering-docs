@@ -6,6 +6,7 @@
 /services/edge-gateway/         @halden/edge-traffic
 /services/catalog-service/      @halden/catalog-platform
 /services/pricing-service/      @halden/pricing
+/services/taxonomy-service/     @halden/catalog-platform
 /services/cart-service/         @halden/checkout
 /services/checkout-service/     @halden/checkout
 /services/payments-adapter/     @halden/payments
@@ -15,6 +16,7 @@
 /db/catalog/                    @halden/data-infrastructure
 /db/orders/                     @halden/data-infrastructure
 /db/inventory/                  @halden/data-infrastructure
+/db/taxonomy/                   @halden/data-infrastructure
 /infra/catalog-cache/           @halden/catalog-platform
 /infra/session-store/           @halden/edge-traffic
 /streams/inventory-updates/     @halden/fulfilment

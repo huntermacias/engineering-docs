@@ -13,3 +13,29 @@ relations:
 signals:
   - { id: catalog-cache-hit-ratio, kind: metric, title: "Hit ratio", query: "sum(rate(catalog_cache_hits_total[1m])) / sum(rate(catalog_cache_requests_total[1m]))", language: PromQL, description: "Normally 96–98%. A sudden drop with a refill spike is a synchronized expiry." }
   - { id: catalog-cache-hit-ratio-low, diagnoses: [catalog-unavailable] }
+keys:
+  - id: product
+    pattern: "product:v3:{productId}"
+    type: string
+    encoding: "JSON product document with every locale's title, variants and media paths"
+    ttl: "300 s ± 10% jitter"
+    writtenBy: catalog-service
+    readBy: [catalog-service]
+    sourceOfTruth: products
+    backs: [get-product]
+    invalidation: "None. Edits appear when the entry expires. Jitter keeps entries written together from expiring together (ADR-0007)."
+    emptyValue: "Not-found results are cached for 30 s as a tombstone."
+    size: "2–6 KB"
+  - id: categories-all
+    pattern: "categories::all"
+    type: string
+    encoding: "JSON array of Category records, written by Jackson"
+    ttl: "60 s, fixed"
+    writtenBy: taxonomy-service/service
+    readBy: [taxonomy-service/service]
+    sourceOfTruth: categories
+    backs: [list-categories]
+    invalidation: "None. An edit in the merchandising tool appears when the entry expires, up to 60 s later. Jitter would not help: there is only one key."
+    emptyValue: "[] (an empty table is cached like any other result)"
+    size: "about 3 KB for 25 categories"
+    example: '[{"id":1,"slug":"outerwear","name":"Outerwear","parentId":null,"sortOrder":10,"active":true},{"id":2,"slug":"rain-jackets","name":"Rain jackets","parentId":1,"sortOrder":11,"active":true}]'

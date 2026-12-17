@@ -1,0 +1,26 @@
+id: category-refresh-strategies
+type: experiment
+name: Which refresh strategy should the category list use across replicas?
+summary: Planned. Compares a distributed lock with stale-while-revalidate for keeping one popular key warm across instances.
+owner: Catalog Platform
+tags: [cache, architecture, planned]
+experiment:
+  kind: architecture
+  status: planned
+  question: "With 3 to 12 replicas, should the category list be refreshed under a distributed lock, served stale while one instance revalidates, or left at one query per instance?"
+  hypothesis: "Stale-while-revalidate removes the latency spike entirely for an entry that has expired, but does nothing for a truly cold key. A distributed lock bounds queries to one but adds a polling delay and fails open if the lock expires before the load finishes."
+  why: "The stampede experiment showed one query per replica. At today's 3 replicas that is harmless; the autoscaler allows 12, and the same pattern is about to be copied for two larger reference lists."
+  tests: ["claim:taxonomy-service#coalesced-misses"]
+  involves: [taxonomy-service, catalog-cache, taxonomy-db]
+  variables:
+    - { id: replicas, label: "Instances", values: [3, 6, 12] }
+    - { id: strategy, label: "Strategy", values: [single-flight, distributed-lock, stale-while-revalidate] }
+    - { id: cache_state, label: "Cache state", values: [cold, expired] }
+  measures:
+    - { id: db_queries, label: "Database queries", how: "Delta of taxonomy.repository.queries summed over instances." }
+    - { id: p99_ms, label: "p99 latency", unit: ms, how: "k6 http_req_duration p(99)." }
+  simulation:
+    model: stampede
+    defaults: { requests: 200, delayMs: 500, replicas: 6, strategy: distributed-lock, spreadMs: 20, poolSize: 10, cacheState: expired }
+  doesNotEstablish:
+    - "Nothing yet: no run has been recorded. The simulation on this page is illustrative."

@@ -1,0 +1,44 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-09-local-burst-no-delay",
+  "date": "2026-12-09",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "local",
+    "description": "laptop, one instance, Redis 7 and PostgreSQL 16 in Docker"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.1",
+    "commit": "3f0c2d1"
+  },
+  "conditions": {
+    "vus": 100,
+    "pattern": "burst",
+    "delay_ms": 0,
+    "replicas": 1,
+    "strategy": "none"
+  },
+  "results": {
+    "requests": 100,
+    "db_queries": 31,
+    "cache_hits": 69,
+    "p50_ms": 9,
+    "p95_ms": 24,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#coalesced-misses",
+      "verdict": "contradicts",
+      "note": "Even with a 5 ms load, 31 requests arrived before the first write and each queried the database. The stampede is smaller, not gone."
+    }
+  ],
+  "tool": {
+    "name": "k6",
+    "version": "1.4"
+  },
+  "synthetic": true
+}

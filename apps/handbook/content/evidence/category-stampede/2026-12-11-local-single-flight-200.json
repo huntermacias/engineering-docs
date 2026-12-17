@@ -1,0 +1,44 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-11-local-single-flight-200",
+  "date": "2026-12-11",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "local",
+    "description": "laptop, one instance, Redis 7 and PostgreSQL 16 in Docker"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.2",
+    "commit": "8b51e7a"
+  },
+  "conditions": {
+    "vus": 200,
+    "pattern": "burst",
+    "delay_ms": 500,
+    "replicas": 1,
+    "strategy": "single-flight"
+  },
+  "results": {
+    "requests": 200,
+    "db_queries": 1,
+    "cache_hits": 0,
+    "p50_ms": 533,
+    "p95_ms": 574,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#coalesced-misses",
+      "verdict": "supports",
+      "note": "Doubling the burst did not add queries."
+    }
+  ],
+  "tool": {
+    "name": "k6",
+    "version": "1.4"
+  },
+  "synthetic": true
+}

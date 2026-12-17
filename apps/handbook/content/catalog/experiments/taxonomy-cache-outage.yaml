@@ -1,0 +1,24 @@
+id: taxonomy-cache-outage
+type: experiment
+name: What does the category list return when the cache is unreachable?
+summary: Planned drill. The design says the taxonomy service falls back to the database; the code suggests it returns 500.
+owner: Catalog Platform
+tags: [drill, planned]
+experiment:
+  kind: drill
+  status: planned
+  question: "If the cache cluster refuses connections, does GET /v1/categories fall back to the database as designed, or fail?"
+  hypothesis: "CategoryService.findAll() calls StringRedisTemplate without catching RedisConnectionFailureException, so the exception reaches the controller and every request returns 500. The designed fallback exists only in the documentation."
+  why: "Product discovery depends on the category menu on every page. If the fallback does not exist, a cache outage turns into a storefront-wide menu failure instead of a slower menu, and the impact view is currently predicting the designed behaviour."
+  tests: ["claim:taxonomy-service#failure:catalog-cache"]
+  involves: [taxonomy-service, catalog-cache, taxonomy-db, list-categories]
+  prerequisites: ["A staging slot with the cache cluster's taxonomy client blocked by a network policy (no impact on other services)."]
+  reproduce:
+    - { label: "Block the cache for the taxonomy service only", command: "kubectl -n taxonomy apply -f drills/deny-catalog-cache.yaml" }
+    - { label: "Send steady traffic", command: "k6 run -e RATE=20 sources/experiments/category-stampede/stampede.js" }
+    - { label: "Remove the block", command: "kubectl -n taxonomy delete -f drills/deny-catalog-cache.yaml" }
+  measures:
+    - { id: status_500, label: "500 responses", how: "k6 checks by status." }
+    - { id: db_queries, label: "Database queries", how: "Delta of taxonomy.repository.queries." }
+  expect:
+    - { claim: "claim:taxonomy-service#failure:catalog-cache", text: "Designed: every request succeeds from the database, with one query per request." }

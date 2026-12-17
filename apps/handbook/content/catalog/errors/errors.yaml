@@ -123,3 +123,33 @@
   relations:
     - { type: raisedBy, target: edge-gateway }
   error: { retryable: true, meaning: "More than 50 requests per second per session, or 600 per minute per IP for anonymous traffic.", clientAction: "Honour Retry-After." }
+- id: taxonomy-unavailable
+  type: error
+  owner: Catalog Platform
+  lifecycle: production
+  relations:
+    - { type: raisedBy, target: taxonomy-service }
+  error:
+    retryable: true
+    meaning: The category list is not in the cache and the taxonomy database did not answer within the 2 s query timeout.
+    causes:
+      - { text: "The taxonomy database is down or failing over.", at: taxonomy-db }
+      - { text: "The connection pool is exhausted, so the load waited past its 3 s acquisition timeout." }
+    handling: "CategoryService maps DataAccessException to this error. Nothing is written to the cache, so the next request tries the database again."
+    clientAction: Hide category navigation and retry after a few seconds. Product pages do not depend on this list.
+    example: { error: { code: TAXONOMY_UNAVAILABLE, message: "Categories are temporarily unavailable", requestId: req_4c81d0 } }
+- id: internal
+  type: error
+  owner: Catalog Platform
+  lifecycle: production
+  relations:
+    - { type: raisedBy, target: taxonomy-service }
+  error:
+    retryable: false
+    meaning: An exception the service did not map reached the controller advice.
+    causes:
+      - { text: "The cache is unreachable: the Redis client throws RedisConnectionFailureException on GET, which CategoryService does not catch, so the request fails even though the database is healthy.", at: catalog-cache }
+      - { text: "A cached value that no longer deserializes after a change to Category (JsonMappingException)." }
+    handling: Logged at ERROR with the request id. Not retried by the service.
+    clientAction: Retry once; report the request id if it persists.
+    example: { error: { code: INTERNAL, message: "Unexpected error", requestId: req_e02b77 } }

@@ -174,3 +174,23 @@ entities:
             durationMs: 4900
             runs: 6
             failures: 1
+  - id: taxonomy-service
+    verification:
+      tests:
+        - id: category-cache-aside-integration
+          name: Category cache-aside
+          kind: integration
+          covers:
+            - list-categories#warm
+            - list-categories#cold
+          location: src/integrationTest/java/halden/taxonomy/CategoryCacheIT.java
+          status: passing
+          runs: every-change
+          asserts:
+            - categories
+          lastRun:
+            date: 2026-12-16
+            result: passed
+            durationMs: 9120
+            runs: 1
+            failures: 0

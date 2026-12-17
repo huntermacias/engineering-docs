@@ -14,4 +14,7 @@
     <testcase name="Idempotent replay and key reuse @id idempotency-integration @kind integration @covers place-order#duplicate,place-order#key-reused,idempotency-conflict @asserts K1" classname="checkout-service" time="6.400"/>
     <testcase name="Last unit race @id stock-race-integration @kind integration @covers place-order#insufficient-stock @asserts K2" classname="checkout-service" time="4.900"/>
   </testsuite>
+  <testsuite name="taxonomy-service" tests="1" failures="0" errors="0" skipped="0" time="9.120" timestamp="2026-12-16T21:14:03">
+    <testcase name="Category cache-aside @id category-cache-aside-integration @kind integration @covers list-categories#warm,list-categories#cold @asserts categories" classname="halden.taxonomy.CategoryCacheIT" file="src/integrationTest/java/halden/taxonomy/CategoryCacheIT.java" time="9.120"/>
+  </testsuite>
 </testsuites>

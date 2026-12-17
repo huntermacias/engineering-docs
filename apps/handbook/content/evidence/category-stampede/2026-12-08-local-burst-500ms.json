@@ -1,0 +1,48 @@
+{
+  "format": "strata-run",
+  "version": 1,
+  "experiment": "category-stampede",
+  "id": "2026-12-08-local-burst-500ms",
+  "date": "2026-12-08",
+  "by": "Catalog Platform",
+  "environment": {
+    "kind": "local",
+    "description": "laptop, one instance, Redis 7 and PostgreSQL 16 in Docker"
+  },
+  "subject": {
+    "entity": "taxonomy-service",
+    "version": "2026.12.1",
+    "commit": "3f0c2d1"
+  },
+  "conditions": {
+    "vus": 100,
+    "pattern": "burst",
+    "delay_ms": 500,
+    "replicas": 1,
+    "strategy": "none"
+  },
+  "results": {
+    "requests": 100,
+    "db_queries": 97,
+    "cache_hits": 3,
+    "p50_ms": 541,
+    "p95_ms": 588,
+    "errors": 0
+  },
+  "outcome": [
+    {
+      "claim": "claim:taxonomy-service#coalesced-misses",
+      "verdict": "contradicts",
+      "note": "97 of 100 requests queried the database. Only the last three arrived after the first load had written the key. Nothing in the read path coordinates misses."
+    }
+  ],
+  "tool": {
+    "name": "k6",
+    "version": "1.4"
+  },
+  "artifacts": [
+    "sources/experiments/category-stampede/stampede.js"
+  ],
+  "notes": "Hikari showed short waits (under 30 ms) as the 97 loads reached the 10-connection pool together after the delay, and no acquisition timeouts. The artificial delay holds no connection, so this run says nothing about a slow query exhausting the pool.",
+  "synthetic": true
+}

@@ -238,6 +238,80 @@ entities:
         - product-not-found
         - rate-limited
         - catalog-unavailable
+  - id: list-categories
+    type: endpoint
+    name: List categories
+    summary: The whole category tree as one flat list, ordered for navigation. About 25 categories.
+    relations:
+      - type: partOf
+        target: storefront-api
+      - type: servedBy
+        target: taxonomy-service
+    interface:
+      protocol: http
+      method: GET
+      path: /v1/categories
+      auth: session
+      idempotent: true
+      response:
+        fields:
+          - name: categories
+            type: object[]
+            description: Every category, active or not, ordered by sortOrder.
+            nullable: false
+            fields:
+              - name: id
+                type: integer
+                description: Category id.
+                nullable: false
+              - name: slug
+                type: string
+                description: URL segment, unique.
+                nullable: false
+              - name: name
+                type: string
+                description: Display name (English).
+                nullable: false
+              - name: parentId
+                type: integer
+                description: Parent category id; null for top-level categories.
+                nullable: true
+              - name: sortOrder
+                type: integer
+                description: Position in navigation, ascending.
+                nullable: false
+              - name: active
+                type: boolean
+                description: Inactive categories are hidden by the storefront but still returned.
+                nullable: false
+      scenarios:
+        - id: warm
+          label: Warm cache
+          when: The list is in the cache and has not expired.
+          status: 200
+          response:
+            categories:
+              - id: 1
+                slug: outerwear
+                name: Outerwear
+                parentId: null
+                sortOrder: 10
+                active: true
+              - id: 2
+                slug: rain-jackets
+                name: Rain jackets
+                parentId: 1
+                sortOrder: 11
+                active: true
+              - id: 3
+                slug: insulated-jackets
+                name: Insulated jackets
+                parentId: 1
+                sortOrder: 12
+                active: true
+      errors:
+        - internal
+        - taxonomy-unavailable
   - id: add-cart-item
     type: endpoint
     name: Add an item to a cart
@@ -504,6 +578,14 @@ entities:
       code: INSUFFICIENT_STOCK
       status: 409
       meaning: Not enough units are available for the requested quantity.
+  - id: internal
+    type: error
+    name: INTERNAL
+    summary: An unexpected exception reached the controller.
+    error:
+      code: INTERNAL
+      status: 500
+      meaning: An unexpected exception reached the controller.
   - id: invalid-product-id
     type: error
     name: INVALID_PRODUCT_ID
@@ -544,6 +626,14 @@ entities:
       code: RATE_LIMITED
       status: 429
       meaning: The client exceeded its request budget.
+  - id: taxonomy-unavailable
+    type: error
+    name: TAXONOMY_UNAVAILABLE
+    summary: The list is not cached and the taxonomy database cannot be reached.
+    error:
+      code: TAXONOMY_UNAVAILABLE
+      status: 503
+      meaning: The list is not cached and the taxonomy database cannot be reached.
   - id: validation-failed
     type: error
     name: VALIDATION_FAILED

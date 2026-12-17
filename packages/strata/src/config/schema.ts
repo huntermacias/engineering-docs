@@ -190,6 +190,8 @@ export const siteConfigSchema = z.object({
    * The date knowledge is judged against (freshness, evidence age). Defaults to
    * the build date. Set it to make a build reproducible, as the demo handbook does.
    */
+  /** Experiment runs older than this many days stop counting as current support for a claim. */
+  experimentMaxAgeDays: z.number().int().positive().default(90),
   asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").optional(),
   /** Knowledge older than this many days is flagged as needing verification. */
   verifyAfterDays: z.number().int().positive().default(180),
